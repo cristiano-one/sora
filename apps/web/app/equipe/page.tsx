@@ -33,13 +33,10 @@ function commissionLabel(user: UserSummary): string {
   if (user.commission_percentage) {
     parts.push(`${user.commission_percentage}%`);
   }
-  if (user.commission_fixed) {
-    parts.push(`fixo ${formatPrice(user.commission_fixed)}`);
-  }
   if (parts.length === 0) return "—";
   return `${parts.join(" + ")} · ${user.commission_base} · ${
     EMPLOYMENT_LABEL[user.employment_type] ?? user.employment_type
-  }`;
+  } · produtos: ${user.can_earn_product_commission ? "sim" : "não"}`;
 }
 
 export default function TeamPage() {
@@ -51,7 +48,6 @@ export default function TeamPage() {
   const [sendInvite, setSendInvite] = useState(false);
   const [role, setRole] = useState<"ADMIN" | "COLLABORATOR">("COLLABORATOR");
   const [commissionPercentage, setCommissionPercentage] = useState("40.00");
-  const [commissionFixed, setCommissionFixed] = useState("0.00");
   const [commissionBase, setCommissionBase] = useState<"GROSS" | "NET">(
     "GROSS",
   );
@@ -59,6 +55,8 @@ export default function TeamPage() {
     "EMPLOYEE" | "PARTNER" | "MEI"
   >("EMPLOYEE");
   const [canManageAiInbox, setCanManageAiInbox] = useState(false);
+  const [canEarnProductCommission, setCanEarnProductCommission] =
+    useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -106,12 +104,11 @@ export default function TeamPage() {
           role,
           commission_percentage:
             commissionPercentage.trim() === "" ? null : commissionPercentage,
-          commission_fixed:
-            commissionFixed.trim() === "" ? null : commissionFixed,
           commission_base: commissionBase,
           employment_type: employmentType,
           can_manage_ai_inbox:
             role === "COLLABORATOR" ? canManageAiInbox : false,
+          can_earn_product_commission: canEarnProductCommission,
         });
       } else {
         const payload = {
@@ -120,12 +117,11 @@ export default function TeamPage() {
           role,
           commission_percentage:
             commissionPercentage.trim() === "" ? null : commissionPercentage,
-          commission_fixed:
-            commissionFixed.trim() === "" ? null : commissionFixed,
           commission_base: commissionBase,
           employment_type: employmentType,
           can_manage_ai_inbox:
             role === "COLLABORATOR" ? canManageAiInbox : false,
+          can_earn_product_commission: canEarnProductCommission,
         };
         if (sendInvite) {
           await inviteUser(payload);
@@ -151,10 +147,10 @@ export default function TeamPage() {
     setPassword("");
     setRole(user.role === "ADMIN" ? "ADMIN" : "COLLABORATOR");
     setCommissionPercentage(user.commission_percentage ?? "");
-    setCommissionFixed(user.commission_fixed ?? "");
     setCommissionBase(user.commission_base === "NET" ? "NET" : "GROSS");
     setEmploymentType(user.employment_type ?? "EMPLOYEE");
     setCanManageAiInbox(user.can_manage_ai_inbox);
+    setCanEarnProductCommission(user.can_earn_product_commission);
     setError(null);
   }
 
@@ -166,10 +162,10 @@ export default function TeamPage() {
     setSendInvite(false);
     setRole("COLLABORATOR");
     setCommissionPercentage("40.00");
-    setCommissionFixed("0.00");
     setCommissionBase("GROSS");
     setEmploymentType("EMPLOYEE");
     setCanManageAiInbox(false);
+    setCanEarnProductCommission(false);
   }
 
   async function handleDelete(user: UserSummary) {
@@ -407,16 +403,6 @@ export default function TeamPage() {
                       }
                     />
                   </div>
-                  <div className="field">
-                    <label htmlFor="commission-fixed">Comissão fixa</label>
-                    <input
-                      id="commission-fixed"
-                      value={commissionFixed}
-                      onChange={(event) =>
-                        setCommissionFixed(event.target.value)
-                      }
-                    />
-                  </div>
                 </div>
                 <div className="field">
                   <label htmlFor="commission-base">Base da comissão</label>
@@ -462,6 +448,19 @@ export default function TeamPage() {
                     </label>
                   </div>
                 ) : null}
+                <div className="checkbox-field">
+                  <input
+                    id="user-product-commission"
+                    type="checkbox"
+                    checked={canEarnProductCommission}
+                    onChange={(event) =>
+                      setCanEarnProductCommission(event.target.checked)
+                    }
+                  />
+                  <label htmlFor="user-product-commission">
+                    Recebe comissão sobre produtos vendidos
+                  </label>
+                </div>
                 <button className="button" type="submit" disabled={saving}>
                   {saving
                     ? "Salvando…"

@@ -125,6 +125,7 @@ async def update_tenant_settings_endpoint(
     ai_fields = {
         "ai_provider",
         "ai_model",
+        "ai_transcription_model",
         "ai_api_key",
         "clear_ai_api_key",
     }
@@ -168,8 +169,6 @@ async def export_tenant_endpoint(
     return JSONResponse(
         content=data,
         headers={
-            "Content-Disposition": (
-                f'attachment; filename="sora-dados-{principal.tenant_id}.json"'
-            )
+            "Content-Disposition": (f'attachment; filename="sora-dados-{principal.tenant_id}.json"')
         },
     )

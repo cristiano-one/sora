@@ -164,6 +164,12 @@ class Sale(Base):
         lazy="selectin",
     )
     client = relationship("Client", lazy="selectin")
+    collaborator = relationship(
+        "User",
+        foreign_keys=[collaborator_id],
+        lazy="selectin",
+    )
+    appointment = relationship("Appointment", lazy="selectin")
 
 
 class SaleItem(Base):
@@ -221,6 +227,15 @@ class SaleItem(Base):
         server_default=text("0"),
     )
     total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    commission_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 2),
+        nullable=True,
+    )
+    commission_rule_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("commission_rules.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -229,3 +244,5 @@ class SaleItem(Base):
     )
 
     sale: Mapped[Sale] = relationship(back_populates="items")
+    service = relationship("Service", lazy="selectin")
+    product = relationship("InventoryItem", lazy="selectin")

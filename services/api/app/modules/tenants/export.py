@@ -121,7 +121,6 @@ async def export_tenant_data(
                 "role": user.role.value,
                 "is_active": user.is_active,
                 "commission_percentage": _value(user.commission_percentage),
-                "commission_fixed": _value(user.commission_fixed),
                 "commission_base": user.commission_base.value,
             }
             for user in users

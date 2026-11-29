@@ -20,6 +20,8 @@ dependencies = [
     "boto3>=1.35,<2",
     "httpx>=0.28,<1",
     "segno>=1.6,<2",
+    "pydantic-ai-slim[groq]>=2.75.0",
+    "python-multipart>=0.0.34",
 ]
 
 [dependency-groups]

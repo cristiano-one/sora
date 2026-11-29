@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models import (
+    CommissionBase,
     StockDocumentType,
     StockMovementType,
     StockPaymentMethod,
@@ -38,6 +39,14 @@ class InventoryItemCreateRequest(BaseModel):
         max_digits=12,
         decimal_places=2,
     )
+    commission_percentage: Decimal | None = Field(
+        default=None,
+        ge=0,
+        le=100,
+        max_digits=5,
+        decimal_places=2,
+    )
+    commission_base: CommissionBase = CommissionBase.GROSS
     is_active: bool = True
 
 
@@ -58,6 +67,14 @@ class InventoryItemUpdateRequest(BaseModel):
         max_digits=12,
         decimal_places=2,
     )
+    commission_percentage: Decimal | None = Field(
+        default=None,
+        ge=0,
+        le=100,
+        max_digits=5,
+        decimal_places=2,
+    )
+    commission_base: CommissionBase | None = None
     is_active: bool | None = None
 
 
@@ -128,6 +145,8 @@ class InventoryItemResponse(BaseModel):
     quantity: Decimal
     min_quantity: Decimal
     unit_cost: Decimal
+    commission_percentage: Decimal | None
+    commission_base: CommissionBase
     is_active: bool
     low_stock: bool
     total_value: Decimal

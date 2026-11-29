@@ -15,10 +15,10 @@ _ALLOWED_UPDATE_FIELDS = frozenset(
         "is_active",
         "role",
         "commission_percentage",
-        "commission_fixed",
         "commission_base",
         "employment_type",
         "can_manage_ai_inbox",
+        "can_earn_product_commission",
     }
 )
 
@@ -74,10 +74,10 @@ async def create_user(
     password: str,
     role: UserRole,
     commission_percentage: Decimal | None,
-    commission_fixed: Decimal | None,
     commission_base: CommissionBase,
     employment_type: EmploymentType,
     can_manage_ai_inbox: bool = False,
+    can_earn_product_commission: bool = False,
 ) -> User:
     """Cria um colaborador/admin no tenant do ator (RLS já aplicada)."""
     _validate_create_role(actor, role)
@@ -90,12 +90,12 @@ async def create_user(
         role=role,
         is_active=True,
         commission_percentage=commission_percentage,
-        commission_fixed=commission_fixed,
         commission_base=commission_base,
         employment_type=employment_type,
         can_manage_ai_inbox=(
             can_manage_ai_inbox and role == UserRole.COLLABORATOR
         ),
+        can_earn_product_commission=can_earn_product_commission,
     )
     session.add(user)
     try:

@@ -43,6 +43,10 @@ const STATUS_LABEL: Record<string, string> = {
 const INVALID_LINK_MESSAGE =
   "Este link é inválido ou expirou. Peça um novo link para a clínica no WhatsApp.";
 
+// Sentinela de UI para "qualquer profissional". Nunca é enviada como UUID;
+// o front converte para `null` nas chamadas da API.
+const ANY_PROFESSIONAL = "__any__";
+
 type PendingPayment = {
   payment: PublicPayment;
   kind: "appointment" | "subscription";
@@ -103,7 +107,9 @@ export default function PublicBookingPage() {
         if (data.services.length > 0) {
           setServiceId(data.services[0].id);
         }
-        if (data.professionals.length > 0) {
+        if (data.professionals.length > 1) {
+          setProfessionalId(ANY_PROFESSIONAL);
+        } else if (data.professionals.length === 1) {
           setProfessionalId(data.professionals[0].id);
         }
       })
@@ -136,7 +142,7 @@ export default function PublicBookingPage() {
         slug,
         token,
         serviceId,
-        professionalId,
+        professionalId === ANY_PROFESSIONAL ? null : professionalId,
         date,
       );
       setSlots(data.available_slots);
@@ -173,10 +179,17 @@ export default function PublicBookingPage() {
   );
   const professional = useMemo(
     () =>
-      context?.professionals.find((item) => item.id === professionalId) ??
-      null,
+      professionalId === ANY_PROFESSIONAL
+        ? null
+        : context?.professionals.find((item) => item.id === professionalId) ??
+          null,
     [context, professionalId],
   );
+  const onlyService =
+    context?.services.length === 1 ? context.services[0] : null;
+  const onlyServicePrice = onlyService ? formatPrice(onlyService.price) : null;
+  const onlyProfessional =
+    context?.professionals.length === 1 ? context.professionals[0] : null;
   const hasOptions =
     Boolean(context) &&
     (context?.services.length ?? 0) > 0 &&
@@ -214,7 +227,8 @@ export default function PublicBookingPage() {
       const appointment = await createPublicAppointment(slug, {
         token,
         service_id: serviceId,
-        collaborator_id: professionalId,
+        collaborator_id:
+          professionalId === ANY_PROFESSIONAL ? null : professionalId,
         starts_at: toTenantIso(date, selectedSlot),
         full_name: fullName.trim(),
       });
@@ -640,51 +654,90 @@ export default function PublicBookingPage() {
           <form onSubmit={handleSubmit}>
             <section className="public-step">
               <h2>1. Serviço</h2>
-              <div className="public-options">
-                {context.services.map((item) => {
-                  const price = formatPrice(item.price);
-                  return (
-                    <button
-                      key={item.id}
-                      className={`public-option ${
-                        serviceId === item.id ? "active" : ""
-                      }`}
-                      type="button"
-                      onClick={() => {
-                        setServiceId(item.id);
-                        setSelectedSlot("");
-                      }}
-                    >
-                      <strong>{item.name}</strong>
-                      <span>
-                        {item.duration_minutes} min
-                        {price ? ` · ${price}` : ""}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              {onlyService ? (
+                <div className="public-option public-option-single active">
+                  <strong>{onlyService.name}</strong>
+                  <span>
+                    {onlyService.duration_minutes} min
+                    {onlyServicePrice ? ` · ${onlyServicePrice}` : ""}
+                    <em className="public-option-badge">Único disponível</em>
+                  </span>
+                </div>
+              ) : (
+                <div className="public-options">
+                  {context.services.map((item) => {
+                    const price = formatPrice(item.price);
+                    return (
+                      <button
+                        key={item.id}
+                        className={`public-option ${
+                          serviceId === item.id ? "active" : ""
+                        }`}
+                        type="button"
+                        onClick={() => {
+                          setServiceId(item.id);
+                          setSelectedSlot("");
+                        }}
+                      >
+                        <strong>{item.name}</strong>
+                        <span>
+                          {item.duration_minutes} min
+                          {price ? ` · ${price}` : ""}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </section>
 
             <section className="public-step">
               <h2>2. Profissional</h2>
-              <div className="public-options public-options-row">
-                {context.professionals.map((item) => (
-                  <button
-                    key={item.id}
-                    className={`public-option ${
-                      professionalId === item.id ? "active" : ""
-                    }`}
-                    type="button"
-                    onClick={() => {
-                      setProfessionalId(item.id);
-                      setSelectedSlot("");
-                    }}
-                  >
-                    <strong>{item.full_name}</strong>
-                  </button>
-                ))}
-              </div>
+              {context.professionals.length > 1 ? (
+                <>
+                  <div className="public-options public-options-row">
+                    <button
+                      className={`public-option ${
+                        professionalId === ANY_PROFESSIONAL ? "active" : ""
+                      }`}
+                      type="button"
+                      onClick={() => {
+                        setProfessionalId(ANY_PROFESSIONAL);
+                        setSelectedSlot("");
+                      }}
+                    >
+                      <strong>Qualquer profissional</strong>
+                      <span>Mais horários disponíveis</span>
+                    </button>
+                    {context.professionals.map((item) => (
+                      <button
+                        key={item.id}
+                        className={`public-option ${
+                          professionalId === item.id ? "active" : ""
+                        }`}
+                        type="button"
+                        onClick={() => {
+                          setProfessionalId(item.id);
+                          setSelectedSlot("");
+                        }}
+                      >
+                        <strong>{item.full_name}</strong>
+                      </button>
+                    ))}
+                  </div>
+                  {professionalId === ANY_PROFESSIONAL ? (
+                    <p className="public-note">
+                      Vamos reservar com o primeiro profissional livre nesse
+                      horário.
+                    </p>
+                  ) : null}
+                </>
+              ) : onlyProfessional ? (
+                <div className="public-option public-option-single active">
+                  <strong>{onlyProfessional.full_name}</strong>
+                  <span>Único disponível</span>
+                </div>
+              ) : null}
             </section>
 
             <section className="public-step">
@@ -830,11 +883,12 @@ export default function PublicBookingPage() {
               </section>
             ) : null}
 
-            {service && professional ? (
+            {service ? (
               <div className="public-resume">
                 <strong>{service.name}</strong>
                 <span>
-                  {professional.full_name} · {formatDateLabel(date)}
+                  {professional ? professional.full_name : "Qualquer profissional"}{" "}
+                  · {formatDateLabel(date)}
                   {selectedSlot ? ` · ${selectedSlot}` : ""}
                 </span>
               </div>

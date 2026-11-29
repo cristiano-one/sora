@@ -16,6 +16,30 @@ O motor determinístico continua sendo a fonte de verdade:
 A LLM não executa ações, não acessa o banco e não recebe `tenant_id`, papel do
 usuário ou dados de outras clínicas.
 
+## Central de Comando (copiloto interno)
+
+O copiloto de texto/voz (`POST /api/v1/ai/command`) usa o mesmo provedor da
+clínica com um loop de compreensão:
+
+1. perguntas simples e diretas continuam no fast-path determinístico
+   (agenda do dia, horários livres, resumo, serviços, profissionais);
+2. perguntas analíticas, explicativas ou compostas (soma de valores, comissão
+   estimada, "por que preciso confirmar?") vão para o agente com ferramentas;
+3. se a primeira resposta vier evasiva ("não entendi", "não foi possível
+   confirmar") ou uma consulta de dados não chamar nenhuma ferramenta, o
+   agente reinterpreta a pergunta com sinônimos, contexto e ferramentas
+   sugeridas;
+4. se ainda faltar contexto, o backend coleta um snapshot real do dia
+   (`consultar_agenda`, `resumo_do_dia`, serviços etc.) e o agente sintetiza
+   a resposta com esses dados;
+5. o histórico do fast-path é anexado ao histórico da conversa, sem apagar as
+   mensagens anteriores.
+
+`consultar_agenda` devolve, para cada atendimento, o serviço com preço e, ao
+final, a soma dos serviços ativos; para `COLLABORATOR` também mostra a comissão
+estimada. Owners/admins veem a soma, mas não a comissão estimada por
+profissional.
+
 ## 1. Criar a chave na Groq
 
 1. Acesse <https://console.groq.com/keys>.
@@ -28,7 +52,8 @@ usuário ou dados de outras clínicas.
 2. Abra `/configuracoes/agente`.
 3. Em **Provedor de IA**:
    - Provedor: **Groq**
-   - Modelo: `llama-3.3-70b-versatile` (ou outro modelo disponível na Groq)
+   - Modelo: `openai/gpt-oss-120b` (modelo de produção do plano Developer; use **Atualizar modelos** para ver os disponíveis na sua conta)
+   - Atenção: `llama-3.3-70b-versatile` e `llama-3.1-8b-instant` são modelos **Enterprise** na Groq
    - Chave da Groq: cole a `gsk_...`
 4. Clique em **Salvar agente**.
 5. Clique em **Testar conexão**.

@@ -9,6 +9,7 @@ import logging
 import re
 from decimal import Decimal, InvalidOperation
 
+from app.core.config import settings
 from app.core.crypto import decrypt_text
 from app.integrations.groq import GroqError, chat_completion
 from app.models import TenantSettings
@@ -127,11 +128,7 @@ async def compose_reply(
     if intent == "booking":
         base_urls = _urls(base_reply)
         booking_url = next(iter(base_urls), None)
-    prompt_base = (
-        base_reply.replace(booking_url, "{{BOOKING_LINK}}")
-        if booking_url
-        else base_reply
-    )
+    prompt_base = base_reply.replace(booking_url, "{{BOOKING_LINK}}") if booking_url else base_reply
 
     try:
         candidate = await chat_completion(
@@ -150,12 +147,12 @@ async def compose_reply(
                 {"role": "user", "content": user_text.strip()[:2000]},
             ],
             temperature=0.3,
-            max_tokens=500,
+            max_tokens=900,
+            request_timeout=settings.groq_rewrite_timeout_seconds,
         )
     except GroqError:
         logger.warning(
-            "Groq indisponível; usando resposta determinística "
-            "(tenant_id=%s, intent=%s)",
+            "Groq indisponível; usando resposta determinística (tenant_id=%s, intent=%s)",
             tenant_settings.tenant_id,
             intent,
         )
@@ -197,5 +194,6 @@ async def test_provider(
             {"role": "user", "content": "Teste de conexão."},
         ],
         temperature=0,
-        max_tokens=5,
+        max_tokens=200,
+        request_timeout=settings.groq_test_timeout_seconds,
     )

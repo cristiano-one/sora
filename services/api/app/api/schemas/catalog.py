@@ -12,7 +12,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.models import BillingCycle
+from app.models import BillingCycle, CommissionBase
 
 
 class ServiceCreateRequest(BaseModel):
@@ -29,6 +29,14 @@ class ServiceCreateRequest(BaseModel):
         max_digits=12,
         decimal_places=2,
     )
+    commission_percentage: Decimal | None = Field(
+        default=None,
+        ge=0,
+        le=100,
+        max_digits=5,
+        decimal_places=2,
+    )
+    commission_base: CommissionBase = CommissionBase.GROSS
     requires_deposit: bool = False
     deposit_amount: Decimal | None = Field(
         default=None,
@@ -70,6 +78,14 @@ class ServiceUpdateRequest(BaseModel):
         max_digits=12,
         decimal_places=2,
     )
+    commission_percentage: Decimal | None = Field(
+        default=None,
+        ge=0,
+        le=100,
+        max_digits=5,
+        decimal_places=2,
+    )
+    commission_base: CommissionBase | None = None
     requires_deposit: bool | None = None
     deposit_amount: Decimal | None = Field(
         default=None,
@@ -94,6 +110,8 @@ class ServiceResponse(BaseModel):
     buffer_minutes: int
     price: Decimal
     cost: Decimal
+    commission_percentage: Decimal | None
+    commission_base: CommissionBase
     requires_deposit: bool
     deposit_amount: Decimal | None
     show_average_price: bool

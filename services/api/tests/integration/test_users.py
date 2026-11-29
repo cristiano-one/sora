@@ -38,7 +38,6 @@ def _new_user_payload(suffix: str, *, role: str = "COLLABORATOR") -> dict[str, o
         "password": "senha-forte-123",
         "role": role,
         "commission_percentage": "40.00",
-        "commission_fixed": "5.00",
         "commission_base": "GROSS",
     }
 
@@ -126,7 +125,6 @@ async def test_collaborator_reads_only_own_commission(
     assert data["user_id"] == str(collab.user_id)
     assert data["commission_base"] == CommissionBase.GROSS.value
     assert Decimal(str(data["commission_percentage"])) == Decimal("40.00")
-    assert Decimal(str(data["commission_fixed"])) == Decimal("5.00")
 
 
 async def test_owner_can_update_commission(auth_client, tenant_users) -> None:

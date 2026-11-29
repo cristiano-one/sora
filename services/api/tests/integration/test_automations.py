@@ -5,6 +5,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
+from app.core.config import settings
 from app.models import UserRole
 
 pytestmark = [pytest.mark.security, pytest.mark.integration]
@@ -77,7 +78,9 @@ async def _appointment(auth_client, token: str, collaborator_id, hour: int) -> d
 async def test_default_rules_schedule_and_run(
     auth_client,
     tenant_users,
+    monkeypatch,
 ) -> None:
+    monkeypatch.setattr(settings, "whatsapp_provider", "mock")
     collaborator = tenant_users.users[UserRole.COLLABORATOR]
     token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
     appointment = await _appointment(

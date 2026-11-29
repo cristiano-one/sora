@@ -54,6 +54,8 @@ async def create_item(
         quantity=body.quantity,
         min_quantity=body.min_quantity,
         unit_cost=body.unit_cost,
+        commission_percentage=body.commission_percentage,
+        commission_base=body.commission_base,
         is_active=body.is_active,
     )
     session.add(item)
@@ -71,7 +73,15 @@ async def update_item(
     item: InventoryItem,
     changes: dict[str, object],
 ) -> InventoryItem:
-    for field in ("name", "unit", "min_quantity", "unit_cost", "is_active"):
+    for field in (
+        "name",
+        "unit",
+        "min_quantity",
+        "unit_cost",
+        "commission_percentage",
+        "commission_base",
+        "is_active",
+    ):
         if field in changes:
             value = changes[field]
             if field == "name" and isinstance(value, str):

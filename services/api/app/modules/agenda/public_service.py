@@ -34,7 +34,10 @@ from app.modules.agenda.service import (
     _as_utc,
     _compute_slots,
     _insert_appointment,
+    _total_minutes,
+    eligible_collaborators,
     expire_pending_deposits,
+    professional_is_free,
     resolve_deposit_amount,
     resolve_quota_subscription,
 )
@@ -158,6 +161,32 @@ async def _validate_magic(
     return tenant_id, str(phone)
 
 
+async def _eligible_professionals(session: AsyncSession) -> list[User]:
+    """Colaboradores ativos aptos ao agendamento público.
+
+    A regra é centralizada em `eligible_collaborators` para que contexto,
+    disponibilidade e criação usem exatamente a mesma lista. Quando existir
+    vínculo serviço ↔ profissional, o filtro deve entrar nessa função.
+    """
+    return await eligible_collaborators(session)
+
+
+async def _professional_is_free(
+    session: AsyncSession,
+    *,
+    collaborator_id: UUID,
+    start: datetime,
+    end: datetime,
+) -> bool:
+    """Verifica sobreposição para um profissional (sem criar nada)."""
+    return await professional_is_free(
+        session,
+        collaborator_id=collaborator_id,
+        start=start,
+        end=end,
+    )
+
+
 async def get_public_context(
     session: AsyncSession,
     redis: Redis,
@@ -182,13 +211,7 @@ async def get_public_context(
             select(Service).where(Service.is_active).order_by(Service.name)
         )
     ).all()
-    professionals = (
-        await session.scalars(
-            select(User)
-            .where(User.is_active, User.role == UserRole.COLLABORATOR)
-            .order_by(User.full_name)
-        )
-    ).all()
+    professionals = await _eligible_professionals(session)
     client = await _client_by_phone(session, phone)
     plans = (
         await session.scalars(
@@ -265,10 +288,14 @@ async def public_availability(
     slug: str,
     token: str,
     service_id: UUID,
-    collaborator_id: UUID,
+    collaborator_id: UUID | None,
     day: date,
 ) -> AvailabilityResponse:
-    """Disponibilidade pública; cliente bloqueado recebe lista vazia (neutro)."""
+    """Disponibilidade pública; cliente bloqueado recebe lista vazia (neutro).
+
+    Quando `collaborator_id` é nulo, retorna a união dos horários livres de todos
+    os colaboradores elegíveis ("qualquer profissional").
+    """
     _, phone = await _validate_magic(
         session,
         redis,
@@ -276,12 +303,20 @@ async def public_availability(
         token=token,
     )
     service = await _public_service(session, service_id)
-    professional = await _public_professional(session, collaborator_id)
     client = await _client_by_phone(session, phone)
+
+    professionals = (
+        [await _public_professional(session, collaborator_id)]
+        if collaborator_id is not None
+        else await _eligible_professionals(session)
+    )
+    response_collaborator_id = (
+        professionals[0].id if collaborator_id is not None and professionals else None
+    )
 
     if client is not None and client.is_blocked:
         return AvailabilityResponse(
-            collaborator_id=professional.id,
+            collaborator_id=response_collaborator_id,
             service_id=service.id,
             date=day,
             duration_minutes=service.duration_minutes,
@@ -290,11 +325,24 @@ async def public_availability(
             available_slots=[],
         )
 
-    return await _compute_slots(
-        session,
-        collaborator=professional,
-        service=service,
-        day=day,
+    all_slots: set[str] = set()
+    for professional in professionals:
+        result = await _compute_slots(
+            session,
+            collaborator=professional,
+            service=service,
+            day=day,
+        )
+        all_slots.update(result.available_slots)
+
+    return AvailabilityResponse(
+        collaborator_id=response_collaborator_id,
+        service_id=service.id,
+        date=day,
+        duration_minutes=service.duration_minutes,
+        buffer_minutes=service.buffer_minutes,
+        available=bool(all_slots),
+        available_slots=sorted(all_slots),
     )
 
 
@@ -305,11 +353,17 @@ async def public_create_appointment(
     slug: str,
     token: str,
     service_id: UUID,
-    collaborator_id: UUID,
+    collaborator_id: UUID | None,
     starts_at: datetime,
     full_name: str,
 ) -> PublicAppointmentResponse:
-    """Cria o agendamento público usando as mesmas travas do fluxo interno."""
+    """Cria o agendamento público usando as mesmas travas do fluxo interno.
+
+    Com `collaborator_id` nulo ("qualquer profissional"), escolhe um colaborador
+    elegível que esteja livre no horário. A decisão usa o mesmo conjunto de
+    elegíveis do contexto/disponibilidade e a gravação continua protegida pelo
+    lock Redis + constraint EXCLUDE do PostgreSQL (nenhum double booking).
+    """
     tenant_id, phone = await _validate_magic(
         session,
         redis,
@@ -318,11 +372,32 @@ async def public_create_appointment(
     )
     await expire_pending_deposits(session, tenant_id=tenant_id)
     service = await _public_service(session, service_id)
-    professional = await _public_professional(session, collaborator_id)
 
     start = _as_utc(starts_at)
     if start <= datetime.now(UTC):
         raise PublicBookingError("Horário inválido")
+    end = start + timedelta(minutes=_total_minutes(service))
+
+    if collaborator_id is None:
+        free_professionals: list[User] = []
+        for candidate in await _eligible_professionals(session):
+            if await _professional_is_free(
+                session,
+                collaborator_id=candidate.id,
+                start=start,
+                end=end,
+            ):
+                free_professionals.append(candidate)
+        if not free_professionals:
+            raise PublicBookingConflictError(
+                "Horário indisponível. Escolha outro horário."
+            )
+        # Em caso de corrida entre dois clientes, o lock Redis e a constraint
+        # EXCLUDE do PostgreSQL garantem que apenas um agendamento seja criado;
+        # o perdedor recebe 409 e escolhe outro horário. Nunca há sobreposição.
+        professional = free_professionals[0]
+    else:
+        professional = await _public_professional(session, collaborator_id)
 
     client = await _client_by_phone(session, phone)
     if client is not None and client.is_blocked:

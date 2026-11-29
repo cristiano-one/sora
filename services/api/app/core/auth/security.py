@@ -170,6 +170,11 @@ def refresh_key(tenant_id: uuid.UUID, jti: str) -> str:
     return tenant_key(tenant_id, "auth", "refresh", jti)
 
 
+def refresh_reuse_key(tenant_id: uuid.UUID, jti: str) -> str:
+    """Chave Redis do par emitido ao rotacionar (janela de tolerância)."""
+    return tenant_key(tenant_id, "auth", "refresh_reuse", jti)
+
+
 def denylist_key(tenant_id: uuid.UUID, jti: str) -> str:
     """Chave Redis da denylist de access tokens (logout)."""
     return tenant_key(tenant_id, "auth", "denylist", jti)

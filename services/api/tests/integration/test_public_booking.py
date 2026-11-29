@@ -112,25 +112,69 @@ async def _magic_link(
     return body["url"], token
 
 
+async def _create_collaborator(auth_client, token: str) -> dict[str, object]:
+    suffix = uuid4().hex[:8]
+    response = await auth_client.post(
+        "/api/v1/users",
+        headers=_auth(token),
+        json={
+            "full_name": f"Colaborador {suffix}",
+            "email": f"colab-{suffix}@example.com",
+            "password": "senha-forte-123",
+            "role": "COLLABORATOR",
+            "commission_percentage": "40.00",
+            "commission_base": "GROSS",
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def _create_internal_appointment(
+    auth_client,
+    token: str,
+    *,
+    client_id: object,
+    service_id: object,
+    collaborator_id: object,
+    starts_at: datetime,
+) -> dict[str, object]:
+    response = await auth_client.post(
+        APPOINTMENTS,
+        headers=_auth(token),
+        json={
+            "client_id": str(client_id),
+            "service_id": str(service_id),
+            "collaborator_id": str(collaborator_id),
+            "starts_at": starts_at.isoformat(),
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
 async def _public_booking(
     auth_client,
     *,
     slug: str,
     token: str,
     service_id: object,
-    collaborator_id: object,
+    collaborator_id: object | None = None,
     starts_at: datetime,
     full_name: str = "Cliente Público",
 ):
+    payload: dict[str, object] = {
+        "service_id": str(service_id),
+        "starts_at": starts_at.isoformat(),
+        "full_name": full_name,
+    }
+    if collaborator_id is not None:
+        payload["collaborator_id"] = str(collaborator_id)
+
     return await auth_client.post(
         f"/api/v1/public/{slug}/appointments",
         params={"t": token},
-        json={
-            "service_id": str(service_id),
-            "collaborator_id": str(collaborator_id),
-            "starts_at": starts_at.isoformat(),
-            "full_name": full_name,
-        },
+        json=payload,
     )
 
 
@@ -311,6 +355,166 @@ async def test_public_availability_returns_only_free_slots(
         len(slot) == 5 and slot[2] == ":" for slot in body["available_slots"]
     )
     assert "Maria" not in response.text
+
+
+async def test_public_availability_any_professional_unions_free_slots(
+    auth_client,
+    tenant_users,
+) -> None:
+    """Sem profissional escolhido, a disponibilidade é a união dos livres."""
+    owner = tenant_users.users[UserRole.OWNER]
+    primary = tenant_users.users[UserRole.COLLABORATOR]
+    token = await _login(auth_client, owner)
+    second = await _create_collaborator(auth_client, token)
+    service = await _create_service(auth_client, token)
+    client = await _create_client(auth_client, token)
+
+    # Deixa o profissional primário ocupado às 10:00.
+    await _create_internal_appointment(
+        auth_client,
+        token,
+        client_id=client["id"],
+        service_id=service["id"],
+        collaborator_id=primary.user_id,
+        starts_at=_at(10),
+    )
+
+    _, magic = await _magic_link(
+        auth_client,
+        tenant_users.tenant_slug,
+        _phone(),
+    )
+
+    any_response = await auth_client.get(
+        f"/api/v1/public/{tenant_users.tenant_slug}/availability",
+        params={
+            "t": magic,
+            "service_id": service["id"],
+            "date": DAY.isoformat(),
+        },
+    )
+    assert any_response.status_code == 200, any_response.text
+    any_body = any_response.json()
+    assert any_body["collaborator_id"] is None
+    assert "10:00" in any_body["available_slots"]
+
+    # Controle: o profissional ocupado não tem 10:00 livre.
+    primary_response = await auth_client.get(
+        f"/api/v1/public/{tenant_users.tenant_slug}/availability",
+        params={
+            "t": magic,
+            "service_id": service["id"],
+            "collaborator_id": str(primary.user_id),
+            "date": DAY.isoformat(),
+        },
+    )
+    assert primary_response.status_code == 200, primary_response.text
+    assert "10:00" not in primary_response.json()["available_slots"]
+
+    # Nenhum dado interno do profissional ocupado é exposto.
+    assert str(primary.user_id) not in any_response.text
+    assert second["full_name"] not in any_response.text
+
+
+async def test_public_booking_any_professional_assigns_free_professional(
+    auth_client,
+    tenant_users,
+) -> None:
+    """Agendamento com "qualquer profissional" escolhe quem está livre."""
+    owner = tenant_users.users[UserRole.OWNER]
+    primary = tenant_users.users[UserRole.COLLABORATOR]
+    token = await _login(auth_client, owner)
+    second = await _create_collaborator(auth_client, token)
+    service = await _create_service(auth_client, token)
+    client = await _create_client(auth_client, token)
+
+    await _create_internal_appointment(
+        auth_client,
+        token,
+        client_id=client["id"],
+        service_id=service["id"],
+        collaborator_id=primary.user_id,
+        starts_at=_at(10),
+    )
+
+    _, magic = await _magic_link(
+        auth_client,
+        tenant_users.tenant_slug,
+        _phone(),
+    )
+
+    response = await _public_booking(
+        auth_client,
+        slug=tenant_users.tenant_slug,
+        token=magic,
+        service_id=service["id"],
+        collaborator_id=None,
+        starts_at=_at(10),
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["status"] == "SCHEDULED"
+    assert body["collaborator_name"] == second["full_name"]
+
+
+async def test_public_booking_any_professional_all_busy_returns_409(
+    auth_client,
+    tenant_users,
+) -> None:
+    """Com todos os profissionais ocupados, não cria agendamento errado."""
+    owner = tenant_users.users[UserRole.OWNER]
+    primary = tenant_users.users[UserRole.COLLABORATOR]
+    token = await _login(auth_client, owner)
+    second = await _create_collaborator(auth_client, token)
+    service = await _create_service(auth_client, token)
+    client = await _create_client(auth_client, token)
+
+    await _create_internal_appointment(
+        auth_client,
+        token,
+        client_id=client["id"],
+        service_id=service["id"],
+        collaborator_id=primary.user_id,
+        starts_at=_at(10, 30),
+    )
+    await _create_internal_appointment(
+        auth_client,
+        token,
+        client_id=client["id"],
+        service_id=service["id"],
+        collaborator_id=second["id"],
+        starts_at=_at(11),
+    )
+
+    _, magic = await _magic_link(
+        auth_client,
+        tenant_users.tenant_slug,
+        _phone(),
+    )
+
+    availability = await auth_client.get(
+        f"/api/v1/public/{tenant_users.tenant_slug}/availability",
+        params={
+            "t": magic,
+            "service_id": service["id"],
+            "date": DAY.isoformat(),
+        },
+    )
+    assert availability.status_code == 200, availability.text
+    assert "11:00" not in availability.json()["available_slots"]
+
+    response = await _public_booking(
+        auth_client,
+        slug=tenant_users.tenant_slug,
+        token=magic,
+        service_id=service["id"],
+        collaborator_id=None,
+        starts_at=_at(11),
+    )
+
+    assert response.status_code == 409
+    assert "Horário indisponível" in response.json()["detail"]
 
 
 async def test_public_booking_creates_scheduled_appointment_and_client(

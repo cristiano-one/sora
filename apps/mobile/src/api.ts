@@ -1,3 +1,4 @@
+import { File } from "expo-file-system";
 import { Platform } from "react-native";
 
 import {
@@ -87,7 +88,6 @@ export type UserSummary = {
   role: string;
   is_active: boolean;
   commission_percentage: string | null;
-  commission_fixed: string | null;
   commission_base: string;
   can_manage_ai_inbox: boolean;
 };
@@ -95,7 +95,6 @@ export type UserSummary = {
 export type Commission = {
   user_id: string;
   commission_percentage: string | null;
-  commission_fixed: string | null;
   commission_base: string;
 };
 
@@ -134,8 +133,37 @@ async function toApiError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, message);
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, {
+const REQUEST_TIMEOUT_MS = 15000;
+
+type ApiRequestInit = RequestInit & { timeoutMs?: number };
+
+async function fetchWithTimeout(
+  url: string,
+  init: ApiRequestInit = {},
+): Promise<Response> {
+  const { timeoutMs = REQUEST_TIMEOUT_MS, ...fetchInit } = init;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...fetchInit, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new ApiError(
+        0,
+        "A conexão com o servidor demorou demais. Verifique a rede e a URL da API.",
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function request<T>(
+  path: string,
+  init: ApiRequestInit = {},
+): Promise<T> {
+  const response = await fetchWithTimeout(`${API_URL}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -147,7 +175,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function refreshSession(): Promise<boolean> {
+let refreshPromise: Promise<boolean> | null = null;
+
+async function performRefreshSession(): Promise<boolean> {
   const token = await getRefreshToken();
   if (!token) return false;
   try {
@@ -157,27 +187,53 @@ async function refreshSession(): Promise<boolean> {
     });
     await saveTokens(pair);
     return true;
-  } catch {
-    await clearTokens();
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      await clearTokens();
+    }
     return false;
   }
 }
 
+function refreshSession(): Promise<boolean> {
+  if (!refreshPromise) {
+    refreshPromise = performRefreshSession().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+}
+
 async function authenticatedRequest<T>(
   path: string,
-  init: RequestInit = {},
+  init: ApiRequestInit = {},
   retried = false,
 ): Promise<T> {
   const token = await getAccessToken();
   if (!token) throw new ApiError(401, "Sessão expirada");
   const headers = new Headers(init.headers);
-  headers.set("Content-Type", "application/json");
+  if (!(init.body instanceof FormData)) {
+    headers.set("Content-Type", "application/json");
+  }
   headers.set("Authorization", `Bearer ${token}`);
-  const response = await fetch(`${API_URL}${path}`, { ...init, headers });
+  const response = await fetchWithTimeout(`${API_URL}${path}`, {
+    ...init,
+    headers,
+  });
 
   if (response.status === 401 && !retried) {
+    const current = await getAccessToken();
+    if (current && current !== token) {
+      return authenticatedRequest<T>(path, init, true);
+    }
     if (await refreshSession()) {
       return authenticatedRequest<T>(path, init, true);
+    }
+    if (await getRefreshToken()) {
+      throw new ApiError(
+        0,
+        "Não foi possível renovar a sessão. Verifique a conexão.",
+      );
     }
     throw new ApiError(401, "Sessão expirada");
   }
@@ -473,5 +529,82 @@ export async function closeAiConversation(
   return authenticatedRequest<AiConversationDetail>(
     `/api/v1/ai/conversations/${id}/close`,
     { method: "POST" },
+  );
+}
+
+export type AiDraft = {
+  id: string;
+  kind: "schedule" | "reschedule" | "cancel";
+  summary: string;
+};
+
+export type AiCommandResult = {
+  conversation_id: string;
+  reply: string;
+  drafts: AiDraft[];
+};
+
+export type AiCommandConfirmation = {
+  message: string;
+  appointment_id: string;
+  status: string;
+  starts_at: string;
+  service_name: string;
+  client_name: string;
+  collaborator_name: string;
+};
+
+export async function sendAiCommand(
+  text: string,
+  conversationId?: string | null,
+): Promise<AiCommandResult> {
+  return authenticatedRequest<AiCommandResult>("/api/v1/ai/command", {
+    method: "POST",
+    body: JSON.stringify({
+      text,
+      conversation_id: conversationId ?? null,
+    }),
+    timeoutMs: 60000,
+  });
+}
+
+export async function confirmAiDraft(
+  draftId: string,
+): Promise<AiCommandConfirmation> {
+  return authenticatedRequest<AiCommandConfirmation>(
+    "/api/v1/ai/command/confirm",
+    {
+      method: "POST",
+      body: JSON.stringify({ draft_id: draftId }),
+      timeoutMs: 30000,
+    },
+  );
+}
+
+export async function transcribeAiAudio(
+  uri: string,
+): Promise<{ text: string }> {
+  const extension = uri.split(".").pop()?.toLowerCase() ?? "m4a";
+  const fallbackType =
+    extension === "wav"
+      ? "audio/wav"
+      : extension === "mp3"
+        ? "audio/mpeg"
+        : extension === "webm"
+          ? "audio/webm"
+          : "audio/m4a";
+  const recorded = new File(uri);
+  // O fetch do Expo (winter fetch) aceita objetos com bytes()/name/type;
+  // o Blob do React Native não suporta ser criado a partir de Uint8Array.
+  const filePart = {
+    name: `comando.${extension}`,
+    type: recorded.type || fallbackType,
+    bytes: () => recorded.bytes(),
+  };
+  const form = new FormData();
+  form.append("file", filePart as unknown as Blob);
+  return authenticatedRequest<{ text: string }>(
+    "/api/v1/ai/command/transcribe",
+    { method: "POST", body: form, timeoutMs: 60000 },
   );
 }

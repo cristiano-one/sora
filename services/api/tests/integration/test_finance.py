@@ -269,8 +269,8 @@ async def test_commissions_and_net_sales_from_completed_appointments(
     assert item["collaborator_id"] == str(collaborator.user_id)
     assert item["completed_appointments"] == 1
     assert item["gross_revenue"] == "100.00"
-    assert item["commission_amount"] == "45.00"
-    assert commissions.json()["total"] == "45.00"
+    assert item["commission_amount"] == "40.00"
+    assert commissions.json()["total"] == "40.00"
 
     collaborator_token = await _login(auth_client, collaborator)
     mine = await auth_client.get(
@@ -286,7 +286,7 @@ async def test_commissions_and_net_sales_from_completed_appointments(
     assert mine.json()["items"][0]["collaborator_id"] == str(
         collaborator.user_id
     )
-    assert mine.json()["total"] == "45.00"
+    assert mine.json()["total"] == "40.00"
 
     owner_mine = await auth_client.get(
         MY_COMMISSION,
@@ -311,8 +311,8 @@ async def test_commissions_and_net_sales_from_completed_appointments(
     sale = sales.json()["items"][0]
     assert sale["gross_amount"] == "100.00"
     assert sale["cost_amount"] == "20.00"
-    assert sale["commission_amount"] == "45.00"
-    assert sale["net_amount"] == "35.00"
+    assert sale["commission_amount"] == "40.00"
+    assert sale["net_amount"] == "40.00"
 
 
 async def test_finance_is_owner_only(

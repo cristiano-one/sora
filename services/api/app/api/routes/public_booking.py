@@ -239,7 +239,7 @@ async def public_availability_endpoint(
     slug: str,
     t: str = Query(...),
     service_id: UUID = Query(...),
-    collaborator_id: UUID = Query(...),
+    collaborator_id: UUID | None = Query(None),
     day: date = Query(..., alias="date"),
     session: AsyncSession = Depends(get_session),
     redis: Redis = Depends(get_redis),

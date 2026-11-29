@@ -2,14 +2,12 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, FlatList, Text, View } from "react-native";
 
 import { ApiError, getUsers, type UserSummary } from "../api";
-import { formatPrice } from "../format";
 import { colors, ROLE_LABEL } from "../theme";
 import { ui } from "../ui";
 
 function commissionLabel(user: UserSummary): string {
   const parts: string[] = [];
   if (user.commission_percentage) parts.push(`${user.commission_percentage}%`);
-  if (user.commission_fixed) parts.push(`fixo ${formatPrice(user.commission_fixed)}`);
   if (parts.length === 0) return "Sem comissão";
   return `${parts.join(" + ")} · ${user.commission_base === "GROSS" ? "bruto" : "líquido"}`;
 }

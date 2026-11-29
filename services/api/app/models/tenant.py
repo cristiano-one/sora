@@ -22,6 +22,7 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.models.user import CommissionBase
 
 
 class TaxRegime(enum.StrEnum):
@@ -131,6 +132,12 @@ class TenantSettings(Base):
             name="ck_tenant_settings_birthday_credit_amount",
         ),
         CheckConstraint(
+            "default_commission_percentage IS NULL OR "
+            "(default_commission_percentage >= 0 "
+            "AND default_commission_percentage <= 100)",
+            name="ck_tenant_settings_default_commission_percentage",
+        ),
+        CheckConstraint(
             "ai_provider IN ('mock', 'groq')",
             name="ck_tenant_settings_ai_provider",
         ),
@@ -184,8 +191,18 @@ class TenantSettings(Base):
     ai_model: Mapped[str] = mapped_column(
         String(100),
         nullable=False,
-        default="llama-3.3-70b-versatile",
-        server_default=text("'llama-3.3-70b-versatile'"),
+        default="openai/gpt-oss-120b",
+        server_default=text("'openai/gpt-oss-120b'"),
+    )
+    ai_fallback_model: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+    ai_transcription_model: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+        default="whisper-large-v3-turbo",
+        server_default=text("'whisper-large-v3-turbo'"),
     )
     ai_api_key_encrypted: Mapped[str | None] = mapped_column(
         Text,
@@ -235,6 +252,16 @@ class TenantSettings(Base):
         nullable=False,
         default=Decimal("0.00"),
         server_default=text("0"),
+    )
+    default_commission_percentage: Mapped[Decimal | None] = mapped_column(
+        Numeric(5, 2),
+        nullable=True,
+    )
+    default_commission_base: Mapped[CommissionBase] = mapped_column(
+        Enum(CommissionBase, name="commission_base", native_enum=True),
+        nullable=False,
+        default=CommissionBase.GROSS,
+        server_default=text("'GROSS'"),
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

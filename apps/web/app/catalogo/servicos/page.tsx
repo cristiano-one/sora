@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { AppShell } from "@/components/app-shell";
@@ -15,6 +16,15 @@ import {
 } from "@/lib/api";
 import { formatPrice } from "@/lib/public";
 
+function commissionLabel(service: Service): string {
+  const parts: string[] = [];
+  if (service.commission_percentage) {
+    parts.push(`${service.commission_percentage}%`);
+  }
+  if (parts.length === 0) return "—";
+  return `${parts.join(" ")} · ${service.commission_base}`;
+}
+
 export default function ServicesPage() {
   const [me, setMe] = useState<Me | null>(null);
   const [services, setServices] = useState<Service[]>([]);
@@ -23,6 +33,10 @@ export default function ServicesPage() {
   const [buffer, setBuffer] = useState("0");
   const [price, setPrice] = useState("120.00");
   const [cost, setCost] = useState("0.00");
+  const [commissionPercentage, setCommissionPercentage] = useState("");
+  const [commissionBase, setCommissionBase] = useState<"GROSS" | "NET">(
+    "GROSS",
+  );
   const [requiresDeposit, setRequiresDeposit] = useState(false);
   const [depositAmount, setDepositAmount] = useState("30.00");
   const [showAveragePrice, setShowAveragePrice] = useState(true);
@@ -70,6 +84,8 @@ export default function ServicesPage() {
       buffer_minutes: Number(buffer),
       price,
       cost,
+      commission_percentage: commissionPercentage.trim() || null,
+      commission_base: commissionBase,
       requires_deposit: requiresDeposit,
       deposit_amount: requiresDeposit ? depositAmount : null,
       show_average_price: showAveragePrice,
@@ -99,6 +115,8 @@ export default function ServicesPage() {
     setBuffer(String(service.buffer_minutes));
     setPrice(service.price);
     setCost(service.cost);
+    setCommissionPercentage(service.commission_percentage ?? "");
+    setCommissionBase(service.commission_base);
     setRequiresDeposit(service.requires_deposit);
     setDepositAmount(service.deposit_amount ?? "30.00");
     setShowAveragePrice(service.show_average_price);
@@ -112,6 +130,8 @@ export default function ServicesPage() {
     setBuffer("0");
     setPrice("120.00");
     setCost("0.00");
+    setCommissionPercentage("");
+    setCommissionBase("GROSS");
     setRequiresDeposit(false);
     setDepositAmount("30.00");
     setShowAveragePrice(true);
@@ -154,6 +174,16 @@ export default function ServicesPage() {
               serviço.
             </p>
           </div>
+          {isManager ? (
+            <div className="ai-command-actions">
+              <Link className="button button-ghost" href="/estoque">
+                Produtos &amp; estoque
+              </Link>
+              <Link className="button button-ghost" href="/comissoes">
+                Regras de comissão
+              </Link>
+            </div>
+          ) : null}
         </header>
 
         {error ? <p className="error">{error}</p> : null}
@@ -176,6 +206,7 @@ export default function ServicesPage() {
                       <th>Serviço</th>
                       <th>Duração</th>
                       <th>Preço</th>
+                      <th>Comissão padrão</th>
                       <th>Sinal</th>
                       <th>Status</th>
                       {isManager ? <th /> : null}
@@ -201,6 +232,7 @@ export default function ServicesPage() {
                         <td className="price-cell">
                           {formatPrice(service.price)}
                         </td>
+                        <td>{commissionLabel(service)}</td>
                         <td className="price-cell">
                           {service.requires_deposit
                             ? formatPrice(service.deposit_amount)
@@ -311,6 +343,37 @@ export default function ServicesPage() {
                       value={cost}
                       onChange={(event) => setCost(event.target.value)}
                     />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="service-commission-percentage">
+                      Comissão % (opcional)
+                    </label>
+                    <input
+                      id="service-commission-percentage"
+                      value={commissionPercentage}
+                      onChange={(event) =>
+                        setCommissionPercentage(event.target.value)
+                      }
+                      inputMode="decimal"
+                      placeholder="herda do profissional"
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="service-commission-base">
+                      Base da comissão
+                    </label>
+                    <select
+                      id="service-commission-base"
+                      value={commissionBase}
+                      onChange={(event) =>
+                        setCommissionBase(
+                          event.target.value as "GROSS" | "NET",
+                        )
+                      }
+                    >
+                      <option value="GROSS">Bruto</option>
+                      <option value="NET">Líquido (bruto - custo)</option>
+                    </select>
                   </div>
                 </div>
 

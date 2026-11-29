@@ -76,10 +76,6 @@ class User(Base):
         Numeric(5, 2),
         nullable=True,
     )
-    commission_fixed: Mapped[Decimal | None] = mapped_column(
-        Numeric(12, 2),
-        nullable=True,
-    )
     commission_base: Mapped[CommissionBase] = mapped_column(
         Enum(CommissionBase, name="commission_base", native_enum=True),
         nullable=False,
@@ -93,6 +89,12 @@ class User(Base):
         server_default=text("'EMPLOYEE'"),
     )
     can_manage_ai_inbox: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+    can_earn_product_commission: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
         default=False,

@@ -27,6 +27,7 @@ from app.modules.automations.service import (
     schedule_post_service,
     skip_pending_for_appointment,
 )
+from app.modules.commissions import snapshot_appointment_commission
 from app.modules.payments.service import (
     cancel_pending_payments,
     create_payment_intent,
@@ -131,6 +132,43 @@ async def _resolve_service(session: AsyncSession, service_id: UUID) -> Service:
     if service is None or not service.is_active:
         raise InvalidAppointmentError("Serviço inválido")
     return service
+
+
+async def eligible_collaborators(session: AsyncSession) -> list[User]:
+    """Colaboradores ativos do tenant (regra única para agenda e SORA IA)."""
+    return list(
+        (
+            await session.scalars(
+                select(User)
+                .where(User.is_active, User.role == UserRole.COLLABORATOR)
+                .order_by(User.full_name)
+            )
+        ).all()
+    )
+
+
+async def professional_is_free(
+    session: AsyncSession,
+    *,
+    collaborator_id: UUID,
+    start: datetime,
+    end: datetime,
+    exclude_appointment_id: UUID | None = None,
+) -> bool:
+    """Verdadeiro quando não há sobreposição para o profissional no intervalo."""
+    statement = (
+        select(Appointment.id)
+        .where(
+            Appointment.collaborator_id == collaborator_id,
+            Appointment.starts_at < end,
+            Appointment.ends_at > start,
+            Appointment.status.notin_(BLOCKED_STATUSES),
+        )
+        .limit(1)
+    )
+    if exclude_appointment_id is not None:
+        statement = statement.where(Appointment.id != exclude_appointment_id)
+    return await session.scalar(statement) is None
 
 
 def _total_minutes(service: Service) -> int:
@@ -508,6 +546,12 @@ async def update_appointment(
                         )
             if "notes" in changes:
                 appointment.notes = cast(str | None, changes["notes"])
+            if "status" in changes:
+                if appointment.status == AppointmentStatus.COMPLETED:
+                    await snapshot_appointment_commission(session, appointment)
+                else:
+                    appointment.commission_amount = None
+                    appointment.commission_rule_id = None
             await session.commit()
             await set_tenant_context(session, appointment.tenant_id)
             if appointment.status in (
@@ -552,6 +596,12 @@ async def update_appointment(
                 )
     if "notes" in changes:
         appointment.notes = cast(str | None, changes["notes"])
+    if "status" in changes:
+        if appointment.status == AppointmentStatus.COMPLETED:
+            await snapshot_appointment_commission(session, appointment)
+        else:
+            appointment.commission_amount = None
+            appointment.commission_rule_id = None
     await session.commit()
     await set_tenant_context(session, appointment.tenant_id)
     if appointment.status in (

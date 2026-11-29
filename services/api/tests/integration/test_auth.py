@@ -1,6 +1,9 @@
 """Testes de autenticação, rotação e revogação de sessão (Zero-Leak)."""
 
+import asyncio
+
 import pytest
+from app.core.auth.security import TokenType, decode_token, refresh_reuse_key
 from app.core.config import settings
 from app.db.session import create_engine, create_session_factory
 from app.models import Tenant
@@ -133,7 +136,89 @@ async def test_logout_revokes_access_and_refresh(auth_client, auth_user) -> None
     assert refresh.status_code == 401
 
 
-async def test_refresh_rotates_and_rejects_reuse(auth_client, auth_user) -> None:
+async def test_logout_invalidates_grace_pair(auth_client, auth_user) -> None:
+    tokens = await _login(auth_client, auth_user)
+    refreshed = await auth_client.post(
+        REFRESH,
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert refreshed.status_code == 200
+    pair = refreshed.json()
+
+    logout = await auth_client.post(
+        LOGOUT,
+        headers={"Authorization": f"Bearer {pair['access_token']}"},
+        json={"refresh_token": pair["refresh_token"]},
+    )
+    assert logout.status_code == 204
+
+    reuse = await auth_client.post(
+        REFRESH,
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert reuse.status_code == 401
+
+
+async def test_refresh_reuse_within_grace_keeps_session(
+    auth_client,
+    auth_user,
+) -> None:
+    tokens = await _login(auth_client, auth_user)
+
+    first = await auth_client.post(
+        REFRESH,
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert first.status_code == 200
+    first_pair = first.json()
+
+    second = await auth_client.post(
+        REFRESH,
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert second.status_code == 200
+    assert second.json() == first_pair
+
+    me = await auth_client.get(
+        ME,
+        headers={"Authorization": f"Bearer {first_pair['access_token']}"},
+    )
+    assert me.status_code == 200
+
+
+async def test_concurrent_refresh_does_not_revoke_session(
+    auth_client,
+    auth_user,
+) -> None:
+    tokens = await _login(auth_client, auth_user)
+
+    responses = await asyncio.gather(
+        auth_client.post(
+            REFRESH,
+            json={"refresh_token": tokens["refresh_token"]},
+        ),
+        auth_client.post(
+            REFRESH,
+            json={"refresh_token": tokens["refresh_token"]},
+        ),
+    )
+
+    assert [response.status_code for response in responses] == [200, 200]
+    first, second = (response.json() for response in responses)
+    assert first == second
+
+    me = await auth_client.get(
+        ME,
+        headers={"Authorization": f"Bearer {first['access_token']}"},
+    )
+    assert me.status_code == 200
+
+
+async def test_refresh_rotates_and_rejects_late_reuse(
+    auth_client,
+    auth_user,
+    test_redis,
+) -> None:
     tokens = await _login(auth_client, auth_user)
 
     refreshed = await auth_client.post(
@@ -144,13 +229,17 @@ async def test_refresh_rotates_and_rejects_reuse(auth_client, auth_user) -> None
     new_tokens = refreshed.json()
     assert new_tokens["refresh_token"] != tokens["refresh_token"]
 
+    # Simula o fim da janela de tolerância para reuso concorrente.
+    payload = decode_token(tokens["refresh_token"], expected_type=TokenType.REFRESH)
+    await test_redis.delete(refresh_reuse_key(payload.tenant_id, payload.jti))
+
     reuse = await auth_client.post(
         REFRESH,
         json={"refresh_token": tokens["refresh_token"]},
     )
     assert reuse.status_code == 401
 
-    # O reuso revoga todas as sessões, inclusive o par recém-emitido.
+    # O reuso fora da janela revoga todas as sessões, inclusive o par novo.
     me = await auth_client.get(
         ME,
         headers={"Authorization": f"Bearer {new_tokens['access_token']}"},

@@ -2,6 +2,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -78,6 +79,61 @@ class AiProviderTestResponse(BaseModel):
     model: str
     latency_ms: int
     reply: str
+
+
+class AiModelsResponse(BaseModel):
+    """Modelos de chat e de transcrição disponíveis no provedor."""
+
+    provider: str
+    models: list[str]
+    transcription_models: list[str] = Field(default_factory=list)
+
+
+class AiDraftResponse(BaseModel):
+    """Rascunho de ação criado pelo agente, aguardando confirmação."""
+
+    id: UUID
+    kind: Literal["schedule", "reschedule", "cancel"]
+    summary: str
+
+
+class AiCommandRequest(BaseModel):
+    """Comando em texto enviado à SORA IA."""
+
+    text: str = Field(min_length=1, max_length=2000)
+    conversation_id: UUID | None = None
+
+
+class AiCommandResponse(BaseModel):
+    """Resposta do agente + rascunhos que exigem confirmação."""
+
+    conversation_id: UUID
+    reply: str
+    drafts: list[AiDraftResponse] = Field(default_factory=list)
+
+
+class AiCommandConfirmRequest(BaseModel):
+    """Confirmação explícita de um rascunho."""
+
+    draft_id: UUID
+
+
+class AiCommandConfirmResponse(BaseModel):
+    """Resultado da execução de um rascunho confirmado."""
+
+    message: str
+    appointment_id: UUID
+    status: str
+    starts_at: datetime
+    service_name: str
+    client_name: str
+    collaborator_name: str
+
+
+class AiTranscriptionResponse(BaseModel):
+    """Texto transcrito de um áudio enviado à SORA IA."""
+
+    text: str
 
 
 class BirthdayItemResponse(BaseModel):

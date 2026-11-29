@@ -28,14 +28,20 @@ from app.models import (
     AccountType,
     Appointment,
     AppointmentStatus,
-    CommissionBase,
     FinancialAccount,
     FinancialCategory,
     FinancialEntry,
     FinancialEntryStatus,
     FinancialEntryType,
+    Sale,
+    SaleItemCategory,
+    SaleStatus,
     TenantSettings,
     TitheDelivery,
+)
+from app.modules.commissions import (
+    load_commission_context,
+    resolve_commission,
 )
 from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
@@ -82,6 +88,7 @@ class FinanceInUseError(Exception):
 class _CommissionAccumulator:
     name: str
     count: int = 0
+    sales_count: int = 0
     gross: Decimal = field(default_factory=lambda: ZERO)
     commission: Decimal = field(default_factory=lambda: ZERO)
 
@@ -447,6 +454,8 @@ async def commission_items(
     collaborator_id: UUID | None = None,
 ) -> list[CommissionItemResponse]:
     start, end = _period_bounds(from_date, to_date)
+    context = await load_commission_context(session)
+
     query = select(Appointment).where(
         Appointment.status == AppointmentStatus.COMPLETED,
         Appointment.starts_at >= start,
@@ -462,14 +471,16 @@ async def commission_items(
     for appointment in appointments:
         collaborator = appointment.collaborator
         service = appointment.service
-        base = service.price
-        if collaborator.commission_base == CommissionBase.NET:
-            base = service.price - service.cost
-        amount = ZERO
-        if collaborator.commission_percentage:
-            amount += base * collaborator.commission_percentage / Decimal("100")
-        if collaborator.commission_fixed:
-            amount += collaborator.commission_fixed
+        if appointment.commission_amount is not None:
+            amount = appointment.commission_amount
+        else:
+            amount = resolve_commission(
+                context,
+                collaborator,
+                gross=service.price,
+                cost=service.cost,
+                service=service,
+            ).amount
         accumulator = grouped.get(collaborator.id)
         if accumulator is None:
             accumulator = _CommissionAccumulator(name=collaborator.full_name)
@@ -478,11 +489,56 @@ async def commission_items(
         accumulator.gross += service.price
         accumulator.commission += amount
 
+    sales_query = select(Sale).where(
+        Sale.status == SaleStatus.PAID,
+        Sale.closed_at >= start,
+        Sale.closed_at < end,
+    )
+    if collaborator_id is not None:
+        sales_query = sales_query.where(Sale.collaborator_id == collaborator_id)
+    sales = (await session.scalars(sales_query.order_by(Sale.closed_at))).all()
+    for sale in sales:
+        collaborator = sale.collaborator
+        if collaborator is None:
+            continue
+        accumulator = grouped.get(collaborator.id)
+        if accumulator is None:
+            accumulator = _CommissionAccumulator(name=collaborator.full_name)
+            grouped[collaborator.id] = accumulator
+        appointment_service_id = (
+            sale.appointment.service_id
+            if sale.appointment is not None
+            else None
+        )
+        for item in sale.items:
+            if (
+                appointment_service_id is not None
+                and item.category == SaleItemCategory.SERVICE
+                and item.service_id == appointment_service_id
+            ):
+                # O serviço principal já é comissionado pelo atendimento.
+                continue
+            if item.commission_amount is not None:
+                amount = item.commission_amount
+            else:
+                amount = resolve_commission(
+                    context,
+                    collaborator,
+                    gross=item.total,
+                    cost=item.cost,
+                    service=item.service,
+                    product=item.product,
+                ).amount
+            accumulator.sales_count += 1
+            accumulator.gross += item.total
+            accumulator.commission += amount
+
     return [
         CommissionItemResponse(
             collaborator_id=collaborator_id,
             collaborator_name=accumulator.name,
             completed_appointments=accumulator.count,
+            completed_sales=accumulator.sales_count,
             gross_revenue=accumulator.gross.quantize(CENT),
             commission_amount=accumulator.commission.quantize(CENT),
         )
@@ -614,17 +670,20 @@ async def sales(
         )
     ).all()
     items: list[SaleItemResponse] = []
+    context = await load_commission_context(session)
     for appointment in appointments:
         collaborator = appointment.collaborator
         service = appointment.service
-        base = service.price
-        if collaborator.commission_base == CommissionBase.NET:
-            base = service.price - service.cost
-        commission = ZERO
-        if collaborator.commission_percentage:
-            commission += base * collaborator.commission_percentage / Decimal("100")
-        if collaborator.commission_fixed:
-            commission += collaborator.commission_fixed
+        if appointment.commission_amount is not None:
+            commission = appointment.commission_amount
+        else:
+            commission = resolve_commission(
+                context,
+                collaborator,
+                gross=service.price,
+                cost=service.cost,
+                service=service,
+            ).amount
         net = service.price - service.cost - commission
         items.append(
             SaleItemResponse(

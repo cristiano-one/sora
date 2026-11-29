@@ -15,6 +15,8 @@ LOGIN = "/api/v1/auth/login"
 SETTINGS = "/api/v1/tenants/settings"
 SIMULATE = "/api/v1/ai/whatsapp/simulate"
 PROVIDER_TEST = "/api/v1/ai/provider/test"
+AI_MODELS = "/api/v1/ai/models"
+TRANSCRIBE = "/api/v1/ai/command/transcribe"
 MODEL = "llama-3.3-70b-versatile"
 KEY = "gsk_teste_1234567890"
 
@@ -203,6 +205,7 @@ async def test_provider_test_endpoint_uses_saved_key_without_leaking_it(
     assert body["latency_ms"] >= 0
     assert KEY not in response.text
     assert calls and calls[0]["api_key"] == KEY
+    assert int(calls[0]["max_tokens"]) >= 200
 
     async def failing_chat(**kwargs: object) -> str:
         raise GroqError("Limite de uso da Groq atingido.")
@@ -224,6 +227,112 @@ async def test_provider_test_endpoint_uses_saved_key_without_leaking_it(
         headers=_auth(admin),
     )
     assert forbidden.status_code == 403
+
+
+async def test_owner_lists_provider_models_and_caches_the_result(
+    auth_client,
+    tenant_users,
+    monkeypatch,
+) -> None:
+    owner = await _login(
+        auth_client,
+        tenant_users.users[UserRole.OWNER],
+    )
+    assert (await _configure_groq(auth_client, owner)).status_code == 200
+    calls: list[str] = []
+
+    async def fake_list_chat_models(tenant_settings) -> list[str]:
+        calls.append(tenant_settings.ai_provider)
+        return [
+            "llama-3.3-70b-versatile",
+            "openai/gpt-oss-120b",
+            "whisper-large-v3-turbo",
+        ]
+
+    monkeypatch.setattr(
+        "app.api.routes.ai.list_chat_models",
+        fake_list_chat_models,
+    )
+
+    first = await auth_client.get(AI_MODELS, headers=_auth(owner))
+    assert first.status_code == 200, first.text
+    assert first.json()["provider"] == "groq"
+    assert first.json()["models"] == [
+        "llama-3.3-70b-versatile",
+        "openai/gpt-oss-120b",
+    ]
+    assert first.json()["transcription_models"] == ["whisper-large-v3-turbo"]
+    assert KEY not in first.text
+
+    second = await auth_client.get(AI_MODELS, headers=_auth(owner))
+    assert second.status_code == 200
+    assert calls == ["groq"]
+
+    admin = await _login(
+        auth_client,
+        tenant_users.users[UserRole.ADMIN],
+    )
+    admin_read = await auth_client.get(AI_MODELS, headers=_auth(admin))
+    assert admin_read.status_code == 200
+
+    collaborator = await _login(
+        auth_client,
+        tenant_users.users[UserRole.COLLABORATOR],
+    )
+    forbidden = await auth_client.get(AI_MODELS, headers=_auth(collaborator))
+    assert forbidden.status_code == 403
+
+
+async def test_transcription_uses_tenant_model_and_admin_cannot_change_it(
+    auth_client,
+    tenant_users,
+    monkeypatch,
+) -> None:
+    owner = await _login(
+        auth_client,
+        tenant_users.users[UserRole.OWNER],
+    )
+    assert (await _configure_groq(auth_client, owner)).status_code == 200
+
+    changed = await auth_client.patch(
+        SETTINGS,
+        headers=_auth(owner),
+        json={"ai_transcription_model": "whisper-large-v3"},
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["ai_transcription_model"] == "whisper-large-v3"
+
+    admin = await _login(
+        auth_client,
+        tenant_users.users[UserRole.ADMIN],
+    )
+    forbidden = await auth_client.patch(
+        SETTINGS,
+        headers=_auth(admin),
+        json={"ai_transcription_model": "whisper-large-v3"},
+    )
+    assert forbidden.status_code == 403
+
+    calls: list[dict[str, object]] = []
+
+    async def fake_transcribe(**kwargs: object) -> str:
+        calls.append(kwargs)
+        return "marcar a Lúcia para às 18"
+
+    monkeypatch.setattr(
+        "app.modules.ai.transcription.transcribe_audio",
+        fake_transcribe,
+    )
+    response = await auth_client.post(
+        TRANSCRIBE,
+        headers=_auth(owner),
+        files={"file": ("audio.webm", b"fake-audio", "audio/webm")},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["text"] == "marcar a Lúcia para às 18"
+    assert calls and calls[0]["model"] == "whisper-large-v3"
+    assert calls[0]["api_key"] == KEY
+    assert KEY not in response.text
 
 
 async def test_groq_rewrites_simulator_reply_and_fallback_is_safe(

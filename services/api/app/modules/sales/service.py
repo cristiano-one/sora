@@ -33,6 +33,11 @@ from app.models import (
     Service,
     StockMovement,
 )
+from app.modules.commissions import (
+    load_commission_context,
+    snapshot_appointment_commission,
+    snapshot_sale_item_commission,
+)
 from app.modules.credits.service import (
     ClientCreditValidationError,
     remaining_amount,
@@ -385,6 +390,18 @@ async def close_sale(
             )
         )
 
+    context = await load_commission_context(
+        session,
+        tenant_id=sale.tenant_id,
+    )
+    for item in sale.items:
+        await snapshot_sale_item_commission(
+            session,
+            sale,
+            item,
+            context=context,
+        )
+
     if sale.appointment_id is not None:
         appointment = await session.get(Appointment, sale.appointment_id)
         if appointment is not None and appointment.status not in (
@@ -394,6 +411,11 @@ async def close_sale(
         ):
             appointment.status = AppointmentStatus.COMPLETED
             appointment.deposit_expires_at = None
+            await snapshot_appointment_commission(
+                session,
+                appointment,
+                context=context,
+            )
 
     await session.commit()
     await set_tenant_context(session, sale.tenant_id)
