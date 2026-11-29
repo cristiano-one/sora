@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field
 
-from app.models import BusinessProfile, TaxRegime, UserRole
+from app.models import BusinessProfile, CommissionBase, TaxRegime, UserRole
 
 
 class CurrentTenantResponse(BaseModel):
@@ -69,6 +69,8 @@ class TenantSettingsResponse(BaseModel):
     agent_upsell: str | None
     ai_provider: str
     ai_model: str
+    ai_fallback_model: str | None
+    ai_transcription_model: str
     ai_key_configured: bool
     fiscal_enabled: bool
     fiscal_provider: str
@@ -79,6 +81,8 @@ class TenantSettingsResponse(BaseModel):
     tithe_percentage: Decimal
     offering_amount: Decimal
     birthday_credit_amount: Decimal
+    default_commission_percentage: Decimal | None
+    default_commission_base: CommissionBase
 
 
 class TenantSettingsUpdateRequest(BaseModel):
@@ -107,6 +111,16 @@ class TenantSettingsUpdateRequest(BaseModel):
         pattern=r"^(mock|groq)$",
     )
     ai_model: str | None = Field(default=None, min_length=2, max_length=100)
+    ai_fallback_model: str | None = Field(
+        default=None,
+        min_length=2,
+        max_length=100,
+    )
+    ai_transcription_model: str | None = Field(
+        default=None,
+        min_length=2,
+        max_length=100,
+    )
     ai_api_key: str | None = Field(default=None, max_length=300)
     clear_ai_api_key: bool | None = None
     fiscal_enabled: bool | None = None
@@ -134,3 +148,11 @@ class TenantSettingsUpdateRequest(BaseModel):
         max_digits=12,
         decimal_places=2,
     )
+    default_commission_percentage: Decimal | None = Field(
+        default=None,
+        ge=0,
+        le=100,
+        max_digits=5,
+        decimal_places=2,
+    )
+    default_commission_base: CommissionBase | None = None

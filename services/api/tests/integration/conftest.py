@@ -324,9 +324,6 @@ async def tenant_users(migrated_database, database_urls) -> TenantUsers:
                     commission_percentage=(
                         Decimal("40.00") if is_collaborator else None
                     ),
-                    commission_fixed=(
-                        Decimal("5.00") if is_collaborator else None
-                    ),
                 )
             )
             users[role] = AuthUser(

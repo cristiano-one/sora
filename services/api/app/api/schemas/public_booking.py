@@ -57,10 +57,15 @@ class PublicContextResponse(BaseModel):
 
 
 class PublicAppointmentCreateRequest(BaseModel):
-    """Agendamento feito pelo cliente final via link mágico."""
+    """Agendamento feito pelo cliente final via link mágico.
+
+    `collaborator_id` nulo significa "qualquer profissional": o backend escolhe
+    um colaborador elegível e livre no horário, mantendo as mesmas travas
+    anti-conflito (Redis lock + EXCLUDE gist).
+    """
 
     service_id: UUID
-    collaborator_id: UUID
+    collaborator_id: UUID | None = None
     starts_at: datetime
     full_name: str = Field(min_length=2, max_length=255)
 

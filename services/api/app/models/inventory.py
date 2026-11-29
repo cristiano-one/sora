@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Enum,
     ForeignKey,
     Numeric,
     String,
@@ -22,6 +23,7 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.models.user import CommissionBase
 
 
 class StockMovementType(enum.StrEnum):
@@ -65,6 +67,11 @@ class InventoryItem(Base):
             "quantity >= 0 AND min_quantity >= 0 AND unit_cost >= 0",
             name="ck_inventory_items_values",
         ),
+        CheckConstraint(
+            "commission_percentage IS NULL OR "
+            "(commission_percentage >= 0 AND commission_percentage <= 100)",
+            name="ck_inventory_items_commission_percentage",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -103,6 +110,16 @@ class InventoryItem(Base):
         nullable=False,
         default=Decimal("0"),
         server_default=text("0"),
+    )
+    commission_percentage: Mapped[Decimal | None] = mapped_column(
+        Numeric(5, 2),
+        nullable=True,
+    )
+    commission_base: Mapped[CommissionBase] = mapped_column(
+        Enum(CommissionBase, name="commission_base", native_enum=True),
+        nullable=False,
+        default=CommissionBase.GROSS,
+        server_default=text("'GROSS'"),
     )
     is_active: Mapped[bool] = mapped_column(
         Boolean,

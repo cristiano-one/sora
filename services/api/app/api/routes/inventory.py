@@ -47,6 +47,8 @@ def _item_response(item: InventoryItem) -> InventoryItemResponse:
         quantity=item.quantity,
         min_quantity=item.min_quantity,
         unit_cost=item.unit_cost,
+        commission_percentage=item.commission_percentage,
+        commission_base=item.commission_base,
         is_active=item.is_active,
         low_stock=item.min_quantity > 0 and item.quantity <= item.min_quantity,
         total_value=(item.quantity * item.unit_cost).quantize(_CENT),

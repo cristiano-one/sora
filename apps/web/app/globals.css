@@ -663,6 +663,25 @@ h1 {
   border-color: var(--primary);
 }
 
+/* Opção única: informativa, sem parecer um botão desabilitado */
+.public-option-single {
+  cursor: default;
+}
+
+.public-option-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+
 .public-datebar {
   display: flex;
   align-items: center;
@@ -3741,11 +3760,133 @@ h1 {
   color: #334155;
   font-size: 12px;
   line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.ai-simulator-reply p + p {
+  margin-top: 8px;
 }
 
 @media (max-width: 760px) {
   .ai-simulator-form {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Central de Comando da SORA IA (voz/texto) */
+.ai-command {
+  margin-bottom: 16px;
+  background:
+    radial-gradient(circle at 92% 8%, rgba(129, 140, 248, 0.16), transparent 38%),
+    #fff;
+}
+
+.ai-command-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.ai-command-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ai-command-reply {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--primary-soft, #eef2ff);
+  border: 1px solid var(--border, #e2e8f0);
+}
+
+.ai-command-reply strong {
+  display: block;
+  color: var(--primary, #4f46e5);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 6px;
+}
+
+.ai-command-reply p {
+  margin: 0;
+  color: var(--text, #0f172a);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.ai-command-reply p + p {
+  margin-top: 10px;
+}
+
+.ai-command-confirmation {
+  display: grid;
+  gap: 4px;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1px solid #a7f3d0;
+  border-radius: 14px;
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.ai-command-confirmation strong {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ai-command-confirmation span {
+  color: #065f46;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ai-command-confirmation.is-cancelled {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.ai-command-confirmation.is-cancelled span {
+  color: #991b1b;
+}
+
+.ai-drafts {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.ai-drafts > strong {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted, #64748b);
+}
+
+.ai-draft {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border, #e2e8f0);
+  background: #f8fafc;
+}
+
+.ai-draft span {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (max-width: 640px) {
+  .ai-draft {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 

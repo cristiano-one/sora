@@ -22,15 +22,10 @@ class UserCreateRequest(BaseModel):
         max_digits=5,
         decimal_places=2,
     )
-    commission_fixed: Decimal | None = Field(
-        default=None,
-        ge=0,
-        max_digits=12,
-        decimal_places=2,
-    )
     commission_base: CommissionBase = CommissionBase.GROSS
     employment_type: EmploymentType = EmploymentType.EMPLOYEE
     can_manage_ai_inbox: bool = False
+    can_earn_product_commission: bool = False
 
 
 class UserInviteRequest(BaseModel):
@@ -46,15 +41,10 @@ class UserInviteRequest(BaseModel):
         max_digits=5,
         decimal_places=2,
     )
-    commission_fixed: Decimal | None = Field(
-        default=None,
-        ge=0,
-        max_digits=12,
-        decimal_places=2,
-    )
     commission_base: CommissionBase = CommissionBase.GROSS
     employment_type: EmploymentType = EmploymentType.EMPLOYEE
     can_manage_ai_inbox: bool = False
+    can_earn_product_commission: bool = False
 
 
 class UserUpdateRequest(BaseModel):
@@ -70,15 +60,10 @@ class UserUpdateRequest(BaseModel):
         max_digits=5,
         decimal_places=2,
     )
-    commission_fixed: Decimal | None = Field(
-        default=None,
-        ge=0,
-        max_digits=12,
-        decimal_places=2,
-    )
     commission_base: CommissionBase | None = None
     employment_type: EmploymentType | None = None
     can_manage_ai_inbox: bool | None = None
+    can_earn_product_commission: bool | None = None
 
 
 class UserResponse(BaseModel):
@@ -93,10 +78,10 @@ class UserResponse(BaseModel):
     role: UserRole
     is_active: bool
     commission_percentage: Decimal | None
-    commission_fixed: Decimal | None
     commission_base: CommissionBase
     employment_type: EmploymentType
     can_manage_ai_inbox: bool
+    can_earn_product_commission: bool
 
 
 class CommissionResponse(BaseModel):
@@ -104,5 +89,5 @@ class CommissionResponse(BaseModel):
 
     user_id: UUID
     commission_percentage: Decimal | None
-    commission_fixed: Decimal | None
     commission_base: CommissionBase
+    can_earn_product_commission: bool

@@ -141,6 +141,7 @@ class CommissionItemResponse(BaseModel):
     collaborator_id: UUID
     collaborator_name: str
     completed_appointments: int
+    completed_sales: int = 0
     gross_revenue: Decimal
     commission_amount: Decimal
 

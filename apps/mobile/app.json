@@ -22,6 +22,12 @@
           "photosPermission": "Permita acessar suas fotos para anexar ao prontuário.",
           "cameraPermission": "Permita usar a câmera para fotografar o prontuário."
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Permita o microfone para ditar comandos e conversar por voz com a SORA IA."
+        }
       ]
     ]
   }

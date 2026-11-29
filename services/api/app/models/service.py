@@ -8,6 +8,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Enum,
     ForeignKey,
     Numeric,
     String,
@@ -19,6 +20,7 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+from app.models.user import CommissionBase
 
 
 class Service(Base):
@@ -39,6 +41,11 @@ class Service(Base):
         CheckConstraint(
             "deposit_amount IS NULL OR deposit_amount >= 0",
             name="ck_services_deposit_amount",
+        ),
+        CheckConstraint(
+            "commission_percentage IS NULL OR "
+            "(commission_percentage >= 0 AND commission_percentage <= 100)",
+            name="ck_services_commission_percentage",
         ),
     )
 
@@ -68,6 +75,16 @@ class Service(Base):
         nullable=False,
         default=Decimal("0.00"),
         server_default=text("0"),
+    )
+    commission_percentage: Mapped[Decimal | None] = mapped_column(
+        Numeric(5, 2),
+        nullable=True,
+    )
+    commission_base: Mapped[CommissionBase] = mapped_column(
+        Enum(CommissionBase, name="commission_base", native_enum=True),
+        nullable=False,
+        default=CommissionBase.GROSS,
+        server_default=text("'GROSS'"),
     )
     requires_deposit: Mapped[bool] = mapped_column(
         Boolean,

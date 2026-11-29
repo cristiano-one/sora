@@ -47,7 +47,23 @@ class Settings(BaseSettings):
     whatsapp_verify_token: str = ""
     whatsapp_graph_version: str = "v27.0"
     groq_base_url: str = "https://api.groq.com/openai/v1"
-    groq_timeout_seconds: float = 3.5
+    # Timeout padrão de chamadas de chat (o antigo 3.5s causava falsos negativos)
+    groq_timeout_seconds: float = 20.0
+    # Reescrita no WhatsApp: curta para não segurar o webhook
+    groq_rewrite_timeout_seconds: float = 8.0
+    # Teste de conexão e agente de comandos: mais tolerante a latência
+    groq_test_timeout_seconds: float = 30.0
+    groq_max_retries: int = 2
+    groq_models_cache_seconds: int = 3600
+    groq_transcription_model: str = "whisper-large-v3-turbo"
+    groq_audio_max_bytes: int = 10 * 1024 * 1024
+    # Memória curta da Central de Comando (por usuário + conversa)
+    ai_command_history_ttl_seconds: int = 1800
+    ai_command_history_max_messages: int = 20
+    ai_command_history_recent_messages: int = 10
+    ai_command_history_summary_max_chars: int = 700
+    # Tempo máximo de uma execução do agente (independente do provedor)
+    ai_command_timeout_seconds: float = 45.0
 
     # Infraestrutura (portas do HOST do compose de dev; ver .env.example)
     database_url: str = "postgresql+asyncpg://sora_app:sora_app_dev_only@127.0.0.1:5433/sora"
@@ -59,6 +75,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 15
     jwt_refresh_token_expire_days: int = 7
+    jwt_refresh_reuse_grace_seconds: int = 30
     jwt_issuer: str = "sora-api"
     jwt_audience: str = "sora-clients"
     system_admin_password: str = ""

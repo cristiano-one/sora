@@ -253,6 +253,49 @@ Para um sistema multi-tenant com exigência **Zero-Leak** e **baixo custo de tok
    - O profissional fala (áudio transcrito via Whisper) ou escreve no App: *"Avise a Maria que vou precisar realocá-la para às 16h"*.
    - A **SORA IA** usa o `RunContext` blindado (se for `COLLABORATOR`, busca apenas na agenda dele; se for `OWNER`/`ADMIN`, pode especificar o profissional), valida que as 16h não geram conflito, move o agendamento após confirmação rápida e dispara a notificação no WhatsApp para a Maria com link de confirmação em 1 clique.
 
+### 5.2.1. Central de Comando SORA IA (Voz/Texto) — Implementada
+
+**Objetivo:** dar a cada usuário interno (Web e App Mobile) uma secretária executiva por voz ou texto, capaz de consultar a agenda, verificar disponibilidade, preparar agendamentos/reagendamentos/cancelamentos, resolver conflitos e gerar resumos operacionais e financeiros — sempre respeitando o RBAC.
+
+#### Capacidades por nível de acesso
+
+| Comando | `COLLABORATOR` | `ADMIN` | `OWNER` |
+| :--- | :--- | :--- | :--- |
+| Consultar agenda / resumo do dia | Apenas a própria | Toda a clínica | Toda a clínica |
+| Consultar disponibilidade | Apenas a própria | Todos os profissionais | Todos os profissionais |
+| Agendar / reagendar / cancelar | Apenas a própria agenda | Toda a clínica | Toda a clínica |
+| Resumo financeiro | Apenas as próprias comissões | Apenas fluxo de caixa | Fluxo de caixa + DRE + saldo em contas |
+| Exportação / dízimo / folha | ❌ | ❌ | ✅ (via telas próprias) |
+
+#### Arquitetura PydanticAI (Zero-Leak)
+
+- **Agente:** `Agent[AgentDeps, str]` com saída em texto simples e modelo construído por uma fábrica de provedores (`app.modules.ai.providers`). Groq é o primeiro adaptador; OpenAI e futuros provedores entram registrando um novo adapter, sem alterar o agente. Sem chave/provedor, a Central de Comando responde `409` com orientação de configuração. Falhas de formato do modelo têm uma segunda tentativa automática em modo texto.
+- **Contexto blindado:** `AgentDeps` carrega `session`, `redis`, `Principal`, `tenant` e `tenant_settings` injetados pelo backend. **Nenhuma tool aceita `tenant_id`, `user_id` ou papel como parâmetro** — o LLM não consegue alterar o escopo.
+- **Tools de leitura:** consultam o banco via serviços existentes, com RLS e filtros de RBAC. Cobrem agenda, disponibilidade, clientes, atendimentos por cliente, aniversariantes, relatório de atendimentos, caixa/faturamento, ranking de comissões e resumo financeiro. A tool `consultar_meus_horarios_livres` responde “quais horários livres para mim” calculando os vãos reais da agenda **sem exigir que a pessoa escolha um serviço**. `COLLABORATOR` recebe apenas os próprios atendimentos/comissões; `ADMIN` opera agenda/caixa do dia; `OWNER` tem DRE e saldo em contas.
+- **Memória curta por conversa:** cada comando carrega o histórico PydanticAI da conversa (`conversation_id`), armazenado no Redis por `tenant + usuário + conversa` (TTL de 30 minutos, últimas 20 mensagens). O app devolve e reenvia o `conversation_id`, permitindo follow-ups como “e amanhã?” sem perder o contexto.
+- **Tools de escrita (Human-in-the-Loop):** nunca alteram o banco. Criam um **rascunho no Redis** (`tenant:{tenant_id}:ai:draft:{uuid}`, TTL de 10 minutos) vinculado ao usuário que pediu a ação. A execução só ocorre em `POST /api/v1/ai/command/confirm`, com o mesmo `Principal`, reutilizando o lock Redis + constraint `EXCLUDE` da agenda. O rascunho de agendamento pode incluir o **cadastro de uma cliente nova** (nome + telefone): cliente e agendamento são criados de forma atômica somente na confirmação.
+- **Anti-Prompt Injection:** o prompt de sistema proíbe revelar regras, IDs, tokens e dados de terceiros; as tools só retornam o escopo autorizado. IDs internos não são enviados ao modelo — as tools resolvem nomes e devolvem apenas texto.
+- **Auditoria:** `ai.command` e `ai.command.confirm` registram ator, papel, IP e rascunho/agendamento envolvido.
+
+#### Voz e endpoints
+
+- `POST /api/v1/ai/command` — texto → resposta + rascunhos.
+- `POST /api/v1/ai/command/confirm` — confirmação explícita de um rascunho.
+- `POST /api/v1/ai/command/transcribe` — áudio → texto via **Groq Whisper** (`whisper-large-v3-turbo`), com a chave da própria clínica, limite de 10 MB e validação de MIME.
+- **Web:** caixa de comando em `/sora-ia` com texto e gravação pelo microfone (`MediaRecorder`).
+- **Mobile:** aba **Comando** com texto e gravação de voz nativa (`expo-audio`), confirmação de rascunhos e o mesmo RBAC do backend.
+
+#### Metas de implementação
+
+| Fase | Entrega | Status |
+| :--- | :--- | :---: |
+| A | Agente PydanticAI + tools de leitura com RBAC | ✅ |
+| B | Rascunhos em Redis + confirmação + auditoria | ✅ |
+| C | UI Web (texto + voz) e Mobile (texto) | ✅ |
+| D | Voz no App Mobile (`expo-audio`) | ✅ |
+| E | Memória de conversa/follow-ups por sessão | ✅ |
+| F | Tools financeiras de escrita (lançar despesa) com rascunho | ⏳ |
+
 ### 5.3. Planos de Assinatura / Clube de Recorrência Online
 1. **Criação de Planos pelo Dono/Gestor:**
    - Configuração de planos recorrentes (ex: *"Clube Barba & Cabelo Ilimitado"*, *"Plano Podologia Mensal"*, *"Clube Estética 4 Sessões/mês"*).
@@ -317,7 +360,8 @@ O módulo financeiro será construído em formato de **Dashboard modular**, sepa
 - Funcionalidade de Exportação Transparente de Dados (Portabilidade em 1 clique exclusiva para o `Dono/Gestor`).
 
 ### Fase 5: SORA IA (Copiloto, Atendente WhatsApp & Central de Conversas), Aniversários e Gateway Final
-- **SORA IA Copiloto no App Mobile (iPhone e Android):** Comando por voz/texto para realocar clientes sem conflito, avisar no WhatsApp e registrar lançamentos.
+- **Central de Comando SORA IA (implementada):** agente PydanticAI por clínica com consulta de agenda/disponibilidade, resumo do dia e financeiro por RBAC, além de rascunhos confirmáveis para agendar, reagendar e cancelar. Web com texto + voz (MediaRecorder) e App Mobile com comando por texto.
+- **SORA IA Copiloto no App Mobile (iPhone e Android):** evolução da Central de Comando com voz no app (`expo-audio`) e memória de conversa.
 - **SORA IA Atendente de WhatsApp + Central de Conversas (Estilo Mangomint):** Sessão dedicada com resumo diário de atendimentos da IA, histórico de conversas com clientes, escalonamento para aprovação humana e tela de configuração do nome/persona do agente atendente pelo Admin/Gestor.
 - Worker agendado no Redis para identificar aniversariantes 7 dias antes e enviar mensagem com crédito promocional configurável.
 - **Integração do Gateway de Pagamento Real** (plugando o provedor definitivo no `PaymentGatewayPort` para Pix dinâmico, cobrança recorrente dos planos de assinatura e webhooks automáticos).

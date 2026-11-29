@@ -1,24 +1,29 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { AppShell } from "@/components/app-shell";
 import {
   ApiError,
   approveAiConversation,
   closeAiConversation,
+  confirmAiDraft,
   getAiConversation,
   getAiConversations,
   getAiSummary,
   getBirthdayCredits,
   getMe,
   runBirthdayCredits,
+  sendAiCommand,
   sendAiConversationMessage,
   simulateWhatsApp,
   takeoverAiConversation,
+  transcribeAiAudio,
+  type AiCommandConfirmation,
   type AiConversation,
   type AiConversationDetail,
+  type AiDraft,
   type AiSummary,
   type BirthdayCredit,
   type Me,
@@ -56,6 +61,23 @@ const STATUS_FILTERS = [
 
 type StatusFilter = (typeof STATUS_FILTERS)[number]["value"];
 
+function formatCommandDate(value: string): string {
+  return new Intl.DateTimeFormat("pt-BR", {
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
+function Paragraphs({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/\n{2,}/).map((paragraph, index) => (
+        <p key={index}>{paragraph}</p>
+      ))}
+    </>
+  );
+}
+
 export default function SoraAiPage() {
   const [me, setMe] = useState<Me | null>(null);
   const [summary, setSummary] = useState<AiSummary | null>(null);
@@ -77,6 +99,21 @@ export default function SoraAiPage() {
     intent: string;
   } | null>(null);
   const [simBusy, setSimBusy] = useState(false);
+  const [commandText, setCommandText] = useState("");
+  const [commandConversationId, setCommandConversationId] = useState<
+    string | null
+  >(null);
+  const [commandBusy, setCommandBusy] = useState(false);
+  const [commandReply, setCommandReply] = useState<string | null>(null);
+  const [commandDrafts, setCommandDrafts] = useState<AiDraft[]>([]);
+  const [commandConfirmation, setCommandConfirmation] =
+    useState<AiCommandConfirmation | null>(null);
+  const [commandError, setCommandError] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const discardRecordingRef = useRef(false);
 
   const isManager = me?.role === "OWNER" || me?.role === "ADMIN";
   const visibleConversations =
@@ -151,6 +188,22 @@ export default function SoraAiPage() {
     };
   }, [selectedId]);
 
+  useEffect(() => {
+    const saved = window.sessionStorage.getItem("sora-command-conversation");
+    if (saved) setCommandConversationId(saved);
+  }, []);
+
+  useEffect(() => {
+    if (commandConversationId) {
+      window.sessionStorage.setItem(
+        "sora-command-conversation",
+        commandConversationId,
+      );
+    } else {
+      window.sessionStorage.removeItem("sora-command-conversation");
+    }
+  }, [commandConversationId]);
+
   async function reloadConversation(id: string) {
     const [data] = await Promise.all([getAiConversation(id), loadOverview()]);
     setDetail(data);
@@ -215,6 +268,182 @@ export default function SoraAiPage() {
     } finally {
       setSimBusy(false);
     }
+  }
+
+  async function submitCommand(value: string) {
+    const text = value.trim();
+    if (!text) return;
+    setCommandBusy(true);
+    setCommandError(null);
+    setCommandReply(null);
+    setCommandDrafts([]);
+    setCommandConfirmation(null);
+    try {
+      let result;
+      try {
+        result = await sendAiCommand(text, commandConversationId);
+      } catch (err) {
+        if (
+          err instanceof ApiError &&
+          err.status === 422 &&
+          commandConversationId
+        ) {
+          // Conversa antiga inválida (ex.: storage de versão anterior):
+          // recomeça sem o id em vez de devolver 422 ao usuário.
+          setCommandConversationId(null);
+          result = await sendAiCommand(text, null);
+        } else {
+          throw err;
+        }
+      }
+      setCommandConversationId(result.conversation_id);
+      setCommandReply(result.reply);
+      setCommandDrafts(result.drafts);
+      setCommandText("");
+    } catch (err) {
+      setCommandError(
+        err instanceof ApiError
+          ? err.message
+          : "Não foi possível executar o comando.",
+      );
+    } finally {
+      setCommandBusy(false);
+    }
+  }
+
+  async function handleCommand(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await submitCommand(commandText);
+  }
+
+  function startNewConversation() {
+    setCommandConversationId(null);
+    setCommandReply(null);
+    setCommandDrafts([]);
+    setCommandConfirmation(null);
+    setCommandError(null);
+    setCommandText("");
+  }
+
+  async function handleConfirmDraft(draft: AiDraft) {
+    setCommandBusy(true);
+    setCommandError(null);
+    try {
+      const result = await confirmAiDraft(draft.id);
+      setCommandConfirmation(result);
+      setCommandDrafts((current) =>
+        current.filter((item) => item.id !== draft.id),
+      );
+      await loadOverview();
+    } catch (err) {
+      setCommandError(
+        err instanceof ApiError
+          ? err.message
+          : "Não foi possível confirmar a ação.",
+      );
+    } finally {
+      setCommandBusy(false);
+    }
+  }
+
+  async function startRecording() {
+    if (recording || transcribing) return;
+    if (
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setCommandError("Seu navegador não suporta gravação de áudio.");
+      return;
+    }
+    setCommandError(null);
+    discardRecordingRef.current = false;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const candidates = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/ogg;codecs=opus",
+      ];
+      const mimeType =
+        typeof MediaRecorder.isTypeSupported === "function"
+          ? candidates.find((type) => MediaRecorder.isTypeSupported(type))
+          : undefined;
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) audioChunksRef.current.push(event.data);
+      };
+      recorder.onerror = () => {
+        setRecording(false);
+        setTranscribing(false);
+        setCommandError("Falha na gravação do áudio. Tente novamente.");
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((track) => track.stop());
+        const blob = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || mimeType || "audio/webm",
+        });
+        audioChunksRef.current = [];
+        if (blob.size === 0) {
+          setCommandError("O áudio gravado ficou vazio. Tente novamente.");
+          return;
+        }
+        if (discardRecordingRef.current) {
+          discardRecordingRef.current = false;
+          return;
+        }
+        setTranscribing(true);
+        try {
+          const result = await transcribeAiAudio(blob);
+          if (discardRecordingRef.current) {
+            discardRecordingRef.current = false;
+            return;
+          }
+          setCommandText(result.text);
+          void submitCommand(result.text);
+        } catch (err) {
+          console.error("Falha ao transcrever áudio", err);
+          setCommandError(
+            err instanceof ApiError
+              ? err.message
+              : err instanceof Error
+                ? err.message
+                : "Não foi possível transcrever o áudio.",
+          );
+        } finally {
+          setTranscribing(false);
+        }
+      };
+      recorder.start();
+      recorderRef.current = recorder;
+      setRecording(true);
+    } catch {
+      setCommandError("Não foi possível acessar o microfone.");
+    }
+  }
+
+  function stopRecording() {
+    if (!recorderRef.current) return;
+    recorderRef.current.stop();
+    recorderRef.current = null;
+    setRecording(false);
+  }
+
+  function cancelRecording() {
+    discardRecordingRef.current = true;
+    if (recorderRef.current) {
+      try {
+        recorderRef.current.stop();
+      } catch {
+        // Ignora falha ao descartar o áudio.
+      }
+      recorderRef.current = null;
+    }
+    setRecording(false);
+    setTranscribing(false);
   }
 
   async function handleSend(event: FormEvent<HTMLFormElement>) {    event.preventDefault();
@@ -341,6 +570,123 @@ export default function SoraAiPage() {
           </article>
         </section>
 
+        <section className="panel ai-command">
+          <div className="panel-title">
+            <div>
+              <h2>Central de Comando</h2>
+              <span className="muted-small">
+                Fale ou escreva. A SORA IA consulta a agenda, prepara ações e
+                pede sua confirmação antes de executar.
+              </span>
+            </div>
+            <span className="pill pill-active">SORA IA</span>
+          </div>
+
+          <form className="ai-command-form" onSubmit={handleCommand}>
+            <div className="field">
+              <label htmlFor="command-text">Comando</label>
+              <textarea
+                id="command-text"
+                value={commandText}
+                onChange={(event) => setCommandText(event.target.value)}
+                placeholder="Ex.: qual a agenda de amanhã? / encaixe a Maria com o João amanhã às 15h / gere o resumo financeiro do mês"
+                rows={3}
+                maxLength={2000}
+              />
+            </div>
+            <div className="ai-command-actions">
+              <button
+                className="button button-ghost"
+                type="button"
+                onClick={recording ? stopRecording : startRecording}
+                disabled={commandBusy || transcribing}
+              >
+                {recording
+                  ? "Parar gravação"
+                  : transcribing
+                    ? "Transcrevendo…"
+                    : "Gravar áudio"}
+              </button>
+              {recording || transcribing ? (
+                <button
+                  className="button button-ghost button-danger"
+                  type="button"
+                  onClick={cancelRecording}
+                  disabled={commandBusy}
+                >
+                  Cancelar
+                </button>
+              ) : null}
+              <button
+                className="button"
+                type="submit"
+                disabled={commandBusy || transcribing || !commandText.trim()}
+              >
+                {commandBusy ? "Consultando…" : "Enviar comando"}
+              </button>
+              <button
+                className="button button-ghost"
+                type="button"
+                onClick={startNewConversation}
+                disabled={commandBusy || recording || transcribing}
+              >
+                Nova conversa
+              </button>
+            </div>
+          </form>
+
+          {commandError ? <p className="error">{commandError}</p> : null}
+
+          {commandReply ? (
+            <div className="ai-command-reply">
+              <strong>SORA IA</strong>
+              <Paragraphs text={commandReply} />
+            </div>
+          ) : null}
+
+          {commandDrafts.length > 0 ? (
+            <div className="ai-drafts">
+              <strong>Ações aguardando confirmação</strong>
+              {commandDrafts.map((draft) => (
+                <div className="ai-draft" key={draft.id}>
+                  <span>{draft.summary}</span>
+                  <button
+                    className="button button-small"
+                    type="button"
+                    onClick={() => handleConfirmDraft(draft)}
+                    disabled={commandBusy}
+                  >
+                    Confirmar
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {commandConfirmation ? (
+            <div
+              className={`ai-command-confirmation ${
+                commandConfirmation.status === "CANCELLED"
+                  ? "is-cancelled"
+                  : "is-success"
+              }`}
+            >
+              <strong>
+                {commandConfirmation.status === "CANCELLED" ? "✕" : "✓"}{" "}
+                {commandConfirmation.message}
+              </strong>
+              <span>
+                {commandConfirmation.service_name} ·{" "}
+                {commandConfirmation.client_name}
+              </span>
+              <span>
+                {commandConfirmation.collaborator_name} ·{" "}
+                {formatCommandDate(commandConfirmation.starts_at)}
+              </span>
+            </div>
+          ) : null}
+        </section>
+
         <section className="panel ai-simulator">
           <div className="panel-title">
             <div>
@@ -379,7 +725,7 @@ export default function SoraAiPage() {
           {simReply ? (
             <div className="ai-simulator-reply">
               <strong>SORA IA · {INTENT_LABEL[simReply.intent] ?? simReply.intent}</strong>
-              <p>{simReply.reply}</p>
+              <Paragraphs text={simReply.reply} />
             </div>
           ) : (
             <p className="muted-small">

@@ -231,7 +231,7 @@ async def test_sale_flow_with_items_credit_close_and_commission(
         },
     )
     assert commissions.status_code == 200
-    assert commissions.json()["total"] == "45.00"
+    assert commissions.json()["total"] == "40.00"
 
     appointment_after = await auth_client.get(
         f"{APPOINTMENTS}/{appointment['id']}",

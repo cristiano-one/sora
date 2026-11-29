@@ -16,6 +16,7 @@ from app.models.automation import (
 )
 from app.models.client import Client, ClientScoreEvent, ClientScoreRating, LgpdConsent
 from app.models.client_credit import ClientCredit, ClientCreditUsage
+from app.models.commission import CommissionRule, CommissionTargetType
 from app.models.finance import (
     AccountType,
     FinancialAccount,
@@ -90,6 +91,8 @@ __all__ = [
     "ClientSubscription",
     "ClientSubscriptionStatus",
     "CommissionBase",
+    "CommissionRule",
+    "CommissionTargetType",
     "ConversationStatus",
     "EmploymentType",
     "FinancialAccount",

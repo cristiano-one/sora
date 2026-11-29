@@ -983,7 +983,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                     <thead>
                       <tr>
                         <th>Profissional</th>
-                        <th>Atendimentos</th>
+                        <th>Agenda / Vendas</th>
                         <th>Receita</th>
                         <th>Comissão</th>
                       </tr>
@@ -994,7 +994,9 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                           <td>
                             <strong>{item.collaborator_name}</strong>
                           </td>
-                          <td>{item.completed_appointments}</td>
+                          <td>
+                            {item.completed_appointments} / {item.completed_sales}
+                          </td>
                           <td className="price-cell">
                             {formatPrice(item.gross_revenue)}
                           </td>

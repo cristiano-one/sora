@@ -100,15 +100,14 @@ export default function MyCommissionPage() {
                   : "—"}
               </div>
               <div className="stat-note">
-                {rule.commission_fixed
-                  ? `+ ${formatPrice(rule.commission_fixed)} fixo`
-                  : `Base: ${BASE_LABEL[rule.commission_base]}`}
+                Base: {BASE_LABEL[rule.commission_base]}
               </div>
             </article>
             <article className="stat">
-              <div className="stat-label">Atendimentos</div>
+              <div className="stat-label">Agenda / Vendas</div>
               <div className="stat-value">
-                {item?.completed_appointments ?? 0}
+                {item?.completed_appointments ?? 0} /{" "}
+                {item?.completed_sales ?? 0}
               </div>
               <div className="stat-note">Concluídos no período</div>
             </article>
@@ -117,14 +116,14 @@ export default function MyCommissionPage() {
               <div className="stat-value">
                 {formatPrice(item?.gross_revenue ?? "0.00")}
               </div>
-              <div className="stat-note">Valor bruto dos serviços</div>
+              <div className="stat-note">Valor bruto de serviços e produtos</div>
             </article>
             <article className="stat">
               <div className="stat-label">Comissão</div>
               <div className="stat-value">
                 {formatPrice(summary?.total ?? "0.00")}
               </div>
-              <div className="stat-note">A receber/recebida no período</div>
+              <div className="stat-note">Comissão apurada no período</div>
             </article>
           </section>
         ) : null}
@@ -140,7 +139,7 @@ export default function MyCommissionPage() {
             <p className="table-empty">Carregando…</p>
           ) : !item ? (
             <p className="table-empty">
-              Nenhum atendimento concluído no período.
+              Nenhuma comissão apurada no período.
             </p>
           ) : (
             <div className="table-wrap">
@@ -148,7 +147,7 @@ export default function MyCommissionPage() {
                 <thead>
                   <tr>
                     <th>Profissional</th>
-                    <th>Atendimentos</th>
+                    <th>Agenda / Vendas</th>
                     <th>Receita bruta</th>
                     <th>Comissão</th>
                   </tr>
@@ -158,7 +157,9 @@ export default function MyCommissionPage() {
                     <td>
                       <strong>{item.collaborator_name}</strong>
                     </td>
-                    <td>{item.completed_appointments}</td>
+                    <td>
+                      {item.completed_appointments} / {item.completed_sales}
+                    </td>
                     <td className="price-cell">
                       {formatPrice(item.gross_revenue)}
                     </td>

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { AppShell } from "@/components/app-shell";
@@ -172,6 +173,11 @@ export default function PackagesPage() {
               disponibilidade no link público.
             </p>
           </div>
+          {isManager ? (
+            <Link className="button button-ghost" href="/estoque">
+              Produtos &amp; estoque
+            </Link>
+          ) : null}
         </header>
 
         {error ? <p className="error">{error}</p> : null}

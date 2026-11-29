@@ -8,7 +8,6 @@ import {
   type Commission,
   type Me,
 } from "../api";
-import { formatPrice } from "../format";
 import { colors, ROLE_LABEL } from "../theme";
 import { ui } from "../ui";
 
@@ -17,9 +16,6 @@ function commissionText(commission: Commission | null): string {
   const parts: string[] = [];
   if (commission.commission_percentage) {
     parts.push(`${commission.commission_percentage}%`);
-  }
-  if (commission.commission_fixed) {
-    parts.push(`fixo ${formatPrice(commission.commission_fixed)}`);
   }
   if (parts.length === 0) return "Sem comissão configurada";
   const base = commission.commission_base === "GROSS" ? "bruto" : "líquido";

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { AppShell } from "@/components/app-shell";
@@ -20,6 +21,15 @@ import { formatIsoDate } from "@/lib/agenda";
 import { formatAccessKey, formatTaxId, onlyDigits } from "@/lib/masks";
 import { normalizeDecimal } from "@/lib/money";
 import { formatPrice } from "@/lib/public";
+
+function commissionLabel(item: InventoryItem): string {
+  const parts: string[] = [];
+  if (item.commission_percentage) {
+    parts.push(`${item.commission_percentage}%`);
+  }
+  if (parts.length === 0) return "—";
+  return `${parts.join(" ")} · ${item.commission_base}`;
+}
 
 const MOVEMENT_LABEL: Record<StockMovement["kind"], string> = {
   IN: "Entrada",
@@ -61,6 +71,10 @@ export default function InventoryPage() {
   const [quantity, setQuantity] = useState("0.000");
   const [minQuantity, setMinQuantity] = useState("0.000");
   const [unitCost, setUnitCost] = useState("0.00");
+  const [commissionPercentage, setCommissionPercentage] = useState("");
+  const [commissionBase, setCommissionBase] = useState<"GROSS" | "NET">(
+    "GROSS",
+  );
   const [active, setActive] = useState(true);
   const [editing, setEditing] = useState<InventoryItem | null>(null);
 
@@ -117,6 +131,8 @@ export default function InventoryPage() {
     setQuantity("0.000");
     setMinQuantity("0.000");
     setUnitCost("0.00");
+    setCommissionPercentage("");
+    setCommissionBase("GROSS");
     setActive(true);
   }
 
@@ -128,6 +144,8 @@ export default function InventoryPage() {
     setQuantity(item.quantity);
     setMinQuantity(item.min_quantity);
     setUnitCost(item.unit_cost);
+    setCommissionPercentage(item.commission_percentage ?? "");
+    setCommissionBase(item.commission_base);
     setActive(item.is_active);
     setError(null);
   }
@@ -144,6 +162,8 @@ export default function InventoryPage() {
           unit: unit.trim(),
           min_quantity: normalizeDecimal(minQuantity),
           unit_cost: normalizeDecimal(unitCost),
+          commission_percentage: commissionPercentage.trim() || null,
+          commission_base: commissionBase,
           is_active: active,
         });
       } else {
@@ -153,6 +173,8 @@ export default function InventoryPage() {
           quantity: normalizeDecimal(quantity),
           min_quantity: normalizeDecimal(minQuantity),
           unit_cost: normalizeDecimal(unitCost),
+          commission_percentage: commissionPercentage.trim() || null,
+          commission_base: commissionBase,
           is_active: active,
         });
       }
@@ -265,17 +287,29 @@ export default function InventoryPage() {
       <div className="page">
         <header className="page-header">
           <div>
-            <h1>Estoque &amp; insumos</h1>
+            <h1>Produtos &amp; estoque</h1>
             <p>
-              Saldo, custo médio, mínimo de reposição e movimentações dos
-              insumos da clínica.
+              Produtos vendáveis, insumos, saldo, custo médio, mínimo de
+              reposição e movimentações da clínica.
             </p>
           </div>
-          {lowStockCount > 0 ? (
-            <span className="pill pill-blocked">
-              {lowStockCount} abaixo do mínimo
-            </span>
-          ) : null}
+          <div className="ai-command-actions">
+            {lowStockCount > 0 ? (
+              <span className="pill pill-blocked">
+                {lowStockCount} abaixo do mínimo
+              </span>
+            ) : null}
+            {isManager ? (
+              <>
+                <Link className="button button-ghost" href="/catalogo/servicos">
+                  Catálogo de serviços
+                </Link>
+                <Link className="button button-ghost" href="/comissoes">
+                  Regras de comissão
+                </Link>
+              </>
+            ) : null}
+          </div>
         </header>
 
         {error ? <p className="error">{error}</p> : null}
@@ -304,6 +338,7 @@ export default function InventoryPage() {
                         <th>Mínimo</th>
                         <th>Custo</th>
                         <th>Total</th>
+                        <th>Comissão padrão</th>
                         <th>Status</th>
                         <th />
                       </tr>
@@ -327,6 +362,7 @@ export default function InventoryPage() {
                           <td className="price-cell">
                             {formatPrice(item.total_value)}
                           </td>
+                          <td>{commissionLabel(item)}</td>
                           <td>
                             {item.low_stock ? (
                               <span className="pill pill-blocked">
@@ -701,6 +737,37 @@ export default function InventoryPage() {
                         onChange={(event) => setUnitCost(event.target.value)}
                         required
                       />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="item-commission-percentage">
+                        Comissão % (opcional)
+                      </label>
+                      <input
+                        id="item-commission-percentage"
+                        inputMode="decimal"
+                        value={commissionPercentage}
+                        onChange={(event) =>
+                          setCommissionPercentage(event.target.value)
+                        }
+                        placeholder="herda do profissional"
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="item-commission-base">
+                        Base da comissão
+                      </label>
+                      <select
+                        id="item-commission-base"
+                        value={commissionBase}
+                        onChange={(event) =>
+                          setCommissionBase(
+                            event.target.value as "GROSS" | "NET",
+                          )
+                        }
+                      >
+                        <option value="GROSS">Bruto</option>
+                        <option value="NET">Líquido (bruto - custo)</option>
+                      </select>
                     </div>
                   </div>
                   <div className="checkbox-field">

@@ -79,10 +79,10 @@ async def create_user_endpoint(
             password=body.password,
             role=body.role,
             commission_percentage=body.commission_percentage,
-            commission_fixed=body.commission_fixed,
             commission_base=body.commission_base,
             employment_type=body.employment_type,
             can_manage_ai_inbox=body.can_manage_ai_inbox,
+            can_earn_product_commission=body.can_earn_product_commission,
         )
     except InvalidRoleChangeError as exc:
         raise HTTPException(
@@ -117,10 +117,10 @@ async def invite_user_endpoint(
             password=secrets.token_urlsafe(32),
             role=body.role,
             commission_percentage=body.commission_percentage,
-            commission_fixed=body.commission_fixed,
             commission_base=body.commission_base,
             employment_type=body.employment_type,
             can_manage_ai_inbox=body.can_manage_ai_inbox,
+            can_earn_product_commission=body.can_earn_product_commission,
         )
     except InvalidRoleChangeError as exc:
         raise HTTPException(
@@ -255,6 +255,6 @@ async def my_commission(
     return CommissionResponse(
         user_id=user.id,
         commission_percentage=user.commission_percentage,
-        commission_fixed=user.commission_fixed,
         commission_base=user.commission_base,
+        can_earn_product_commission=user.can_earn_product_commission,
     )

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { useSettings } from "@/components/settings/settings-context";
 import {
   ApiError,
+  getAiModels,
   testAiProvider,
   type AiProviderTestResult,
   type TenantSettingsUpdate,
@@ -20,7 +21,11 @@ export default function AgentSettingsPage() {
   const [agentAddress, setAgentAddress] = useState("");
   const [agentUpsell, setAgentUpsell] = useState("");
   const [aiProvider, setAiProvider] = useState<"mock" | "groq">("mock");
-  const [aiModel, setAiModel] = useState("llama-3.3-70b-versatile");
+  const [aiModel, setAiModel] = useState("openai/gpt-oss-120b");
+  const [aiFallbackModel, setAiFallbackModel] = useState("");
+  const [aiTranscriptionModel, setAiTranscriptionModel] = useState(
+    "whisper-large-v3-turbo",
+  );
   const [aiKey, setAiKey] = useState("");
   const [clearKey, setClearKey] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -28,6 +33,10 @@ export default function AgentSettingsPage() {
     null,
   );
   const [testError, setTestError] = useState<string | null>(null);
+  const [models, setModels] = useState<string[]>([]);
+  const [transcriptionModels, setTranscriptionModels] = useState<string[]>([]);
+  const [modelsBusy, setModelsBusy] = useState(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
   const isOwner = me?.role === "OWNER";
 
   useEffect(() => {
@@ -41,11 +50,53 @@ export default function AgentSettingsPage() {
     setAgentUpsell(settings.agent_upsell ?? "");
     setAiProvider(settings.ai_provider);
     setAiModel(settings.ai_model);
+    setAiFallbackModel(settings.ai_fallback_model ?? "");
+    setAiTranscriptionModel(settings.ai_transcription_model);
     setAiKey("");
     setClearKey(false);
     setTestResult(null);
     setTestError(null);
   }, [settings]);
+
+  const loadModels = useCallback(async () => {
+    if (
+      !settings ||
+      settings.ai_provider !== "groq" ||
+      !settings.ai_key_configured
+    ) {
+      setModels([]);
+      return;
+    }
+    setModelsBusy(true);
+    setModelsError(null);
+    try {
+      const result = await getAiModels();
+      setModels(result.models);
+      setTranscriptionModels(result.transcription_models);
+    } catch (err) {
+      setModels([]);
+      setTranscriptionModels([]);
+      setModelsError(
+        err instanceof ApiError
+          ? err.message
+          : "Não foi possível carregar os modelos da Groq.",
+      );
+    } finally {
+      setModelsBusy(false);
+    }
+  }, [settings]);
+
+  useEffect(() => {
+    setModels([]);
+    setTranscriptionModels([]);
+    setModelsError(null);
+    if (
+      settings?.ai_provider === "groq" &&
+      settings.ai_key_configured
+    ) {
+      void loadModels();
+    }
+  }, [settings, loadModels]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -60,6 +111,8 @@ export default function AgentSettingsPage() {
     };
     if (isOwner) {
       changes.ai_model = aiModel.trim();
+      changes.ai_fallback_model = aiFallbackModel.trim() || null;
+      changes.ai_transcription_model = aiTranscriptionModel.trim();
       if (clearKey) {
         changes.ai_provider = "mock";
         changes.clear_ai_api_key = true;
@@ -163,11 +216,118 @@ export default function AgentSettingsPage() {
                 id="ai-model"
                 value={aiModel}
                 onChange={(event) => setAiModel(event.target.value)}
-                placeholder="llama-3.3-70b-versatile"
+                placeholder="openai/gpt-oss-120b"
                 maxLength={100}
                 disabled={!isOwner || aiProvider === "mock"}
+                list="ai-model-options"
               />
+              <datalist id="ai-model-options">
+                {models.map((model) => (
+                  <option key={model} value={model} />
+                ))}
+              </datalist>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  marginTop: 6,
+                  flexWrap: "wrap",
+                }}
+              >
+                <button
+                  className="button button-ghost button-small"
+                  type="button"
+                  onClick={() => void loadModels()}
+                  disabled={
+                    modelsBusy ||
+                    aiProvider === "mock" ||
+                    !settings.ai_key_configured
+                  }
+                >
+                  {modelsBusy ? "Carregando…" : "Atualizar modelos"}
+                </button>
+                {models.length > 0 || transcriptionModels.length > 0 ? (
+                  <span className="muted-small">
+                    {models.length} de chat · {transcriptionModels.length} de voz
+                  </span>
+                ) : null}
+              </div>
+              {modelsError ? (
+                <p className="error">{modelsError}</p>
+              ) : null}
+              {models.length > 0 &&
+              aiModel.trim() &&
+              !models.includes(aiModel.trim()) ? (
+                <p className="public-notice">
+                  O modelo salvo não aparece na lista atual da Groq. Verifique
+                  se ele ainda existe antes de testar.
+                </p>
+              ) : null}
+              <span className="muted-small">
+                Dica: `openai/gpt-oss-20b` responde mais rápido;
+                `openai/gpt-oss-120b` é mais capaz em comandos complexos.
+              </span>
             </div>
+            <div className="field">
+              <label htmlFor="ai-fallback-model">
+                Modelo secundário (limite de uso)
+              </label>
+              <input
+                id="ai-fallback-model"
+                value={aiFallbackModel}
+                onChange={(event) =>
+                  setAiFallbackModel(event.target.value)
+                }
+                placeholder="Automático"
+                maxLength={100}
+                disabled={!isOwner || aiProvider === "mock"}
+                list="ai-fallback-model-options"
+              />
+              <datalist id="ai-fallback-model-options">
+                {models.map((model) => (
+                  <option key={model} value={model} />
+                ))}
+              </datalist>
+              <span className="muted-small">
+                Usado só quando o modelo principal atingir o limite do
+                provedor. Deixe vazio para o sistema escolher automaticamente.
+              </span>
+            </div>
+          </div>
+
+          <div className="field">
+            <label htmlFor="ai-transcription-model">
+              Modelo de transcrição (voz)
+            </label>
+            <input
+              id="ai-transcription-model"
+              value={aiTranscriptionModel}
+              onChange={(event) =>
+                setAiTranscriptionModel(event.target.value)
+              }
+              placeholder="whisper-large-v3-turbo"
+              maxLength={100}
+              disabled={!isOwner || aiProvider === "mock"}
+              list="ai-transcription-model-options"
+            />
+            <datalist id="ai-transcription-model-options">
+              {transcriptionModels.map((model) => (
+                <option key={model} value={model} />
+              ))}
+            </datalist>
+            <span className="muted-small">
+              Modelo Whisper usado para transcrever os áudios dos comandos de
+              voz. É separado do modelo de conversa.
+            </span>
+            {transcriptionModels.length > 0 &&
+            aiTranscriptionModel.trim() &&
+            !transcriptionModels.includes(aiTranscriptionModel.trim()) ? (
+              <p className="public-notice">
+                O modelo de transcrição salvo não aparece na lista atual da
+                Groq.
+              </p>
+            ) : null}
           </div>
 
           {aiProvider === "groq" ? (

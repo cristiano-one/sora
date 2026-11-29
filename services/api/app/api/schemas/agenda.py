@@ -56,7 +56,7 @@ class CheckinLinkResponse(BaseModel):
 class AvailabilityResponse(BaseModel):
     """Horários livres — nunca revela agendamentos de terceiros."""
 
-    collaborator_id: UUID
+    collaborator_id: UUID | None
     service_id: UUID
     date: date
     duration_minutes: int

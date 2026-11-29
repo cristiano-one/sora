@@ -2,6 +2,7 @@ import {
   clearTokens,
   getAccessToken,
   getRefreshToken,
+  isTokenExpired,
   saveTokens,
   type TokenPair,
 } from "./tokens";
@@ -25,6 +26,8 @@ export type Service = {
   buffer_minutes: number;
   price: string;
   cost: string;
+  commission_percentage: string | null;
+  commission_base: "GROSS" | "NET";
   requires_deposit: boolean;
   deposit_amount: string | null;
   show_average_price: boolean;
@@ -90,10 +93,10 @@ export type UserSummary = {
   role: string;
   is_active: boolean;
   commission_percentage: string | null;
-  commission_fixed: string | null;
   commission_base: string;
   employment_type: "EMPLOYEE" | "PARTNER" | "MEI";
   can_manage_ai_inbox: boolean;
+  can_earn_product_commission: boolean;
 };
 
 export type TenantSettings = {
@@ -109,6 +112,8 @@ export type TenantSettings = {
   agent_upsell: string | null;
   ai_provider: "mock" | "groq";
   ai_model: string;
+  ai_fallback_model: string | null;
+  ai_transcription_model: string;
   ai_key_configured: boolean;
   fiscal_enabled: boolean;
   fiscal_provider: string;
@@ -119,6 +124,8 @@ export type TenantSettings = {
   tithe_percentage: string;
   offering_amount: string;
   birthday_credit_amount: string;
+  default_commission_percentage: string | null;
+  default_commission_base: "GROSS" | "NET";
 };
 
 export type TenantSettingsUpdate = Partial<TenantSettings> & {
@@ -264,17 +271,41 @@ export type CommissionSummary = {
     collaborator_id: string;
     collaborator_name: string;
     completed_appointments: number;
+    completed_sales: number;
     gross_revenue: string;
     commission_amount: string;
   }[];
   total: string;
 };
 
+export type CommissionTargetType = "SERVICE" | "PRODUCT";
+
+export type CommissionRule = {
+  id: string;
+  target_type: CommissionTargetType;
+  service_id: string | null;
+  inventory_item_id: string | null;
+  user_id: string;
+  percentage: string;
+  base: "GROSS" | "NET";
+  is_active: boolean;
+};
+
+export type CommissionRuleInput = {
+  target_type: CommissionTargetType;
+  service_id?: string | null;
+  inventory_item_id?: string | null;
+  user_id: string;
+  percentage: string;
+  base: "GROSS" | "NET";
+  is_active?: boolean;
+};
+
 export type MyCommissionRule = {
   user_id: string;
   commission_percentage: string | null;
-  commission_fixed: string | null;
   commission_base: "GROSS" | "NET";
+  can_earn_product_commission: boolean;
 };
 
 export type AdminPayment = {
@@ -291,12 +322,15 @@ export type AdminPayment = {
   created_at: string;
 };
 
-export type InventoryItem = {  id: string;
+export type InventoryItem = {
+  id: string;
   name: string;
   unit: string;
   quantity: string;
   min_quantity: string;
   unit_cost: string;
+  commission_percentage: string | null;
+  commission_base: "GROSS" | "NET";
   is_active: boolean;
   low_stock: boolean;
   total_value: string;
@@ -587,7 +621,7 @@ export type Appointment = {
 };
 
 export type Availability = {
-  collaborator_id: string;
+  collaborator_id: string | null;
   service_id: string;
   date: string;
   duration_minutes: number;
@@ -737,7 +771,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function refreshTokens(): Promise<boolean> {
+let refreshPromise: Promise<boolean> | null = null;
+
+async function performRefresh(): Promise<boolean> {
   const refreshToken = getRefreshToken();
   if (!refreshToken) return false;
 
@@ -748,7 +784,11 @@ async function refreshTokens(): Promise<boolean> {
   });
 
   if (!response.ok) {
-    clearTokens();
+    const current = getRefreshToken();
+    if (current && current !== refreshToken) return true;
+    if (response.status === 401 || response.status === 403) {
+      clearTokens();
+    }
     return false;
   }
 
@@ -756,25 +796,59 @@ async function refreshTokens(): Promise<boolean> {
   return true;
 }
 
+function refreshTokens(): Promise<boolean> {
+  if (!refreshPromise) {
+    refreshPromise = performRefresh().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+}
+
 async function authenticatedRequest<T>(
   path: string,
   init: RequestInit = {},
   retried = false,
 ): Promise<T> {
-  const accessToken = getAccessToken();
+  let accessToken = getAccessToken();
+  if (accessToken && isTokenExpired(accessToken, 30)) {
+    const refreshed = await refreshTokens();
+    if (!refreshed) {
+      if (!getRefreshToken()) {
+        throw new ApiError(401, "Sessão expirada");
+      }
+      throw new ApiError(
+        0,
+        "Não foi possível renovar a sessão. Verifique a conexão.",
+      );
+    }
+    accessToken = getAccessToken();
+  }
+
   const headers = new Headers(init.headers);
-  headers.set("Content-Type", "application/json");
+  if (!(init.body instanceof FormData)) {
+    headers.set("Content-Type", "application/json");
+  }
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
 
   const response = await fetch(path, { ...init, headers, cache: "no-store" });
 
   if (response.status === 401 && !retried) {
+    const current = getAccessToken();
+    if (current && current !== accessToken) {
+      return authenticatedRequest<T>(path, init, true);
+    }
     const refreshed = await refreshTokens();
     if (refreshed) {
       return authenticatedRequest<T>(path, init, true);
     }
-    clearTokens();
-    throw new Error("Sessão expirada");
+    if (!getRefreshToken()) {
+      throw new ApiError(401, "Sessão expirada");
+    }
+    throw new ApiError(
+      0,
+      "Não foi possível renovar a sessão. Verifique a conexão.",
+    );
   }
 
   if (!response.ok) {
@@ -1126,6 +1200,40 @@ export async function getUsers(): Promise<UserSummary[]> {
   return authenticatedRequest<UserSummary[]>("/api/v1/users");
 }
 
+export async function getCommissionRules(params: {
+  target_type?: CommissionTargetType;
+  service_id?: string;
+  inventory_item_id?: string;
+  user_id?: string;
+}): Promise<CommissionRule[]> {
+  const query = new URLSearchParams();
+  if (params.target_type) query.set("target_type", params.target_type);
+  if (params.service_id) query.set("service_id", params.service_id);
+  if (params.inventory_item_id) {
+    query.set("inventory_item_id", params.inventory_item_id);
+  }
+  if (params.user_id) query.set("user_id", params.user_id);
+  const suffix = query.toString();
+  return authenticatedRequest<CommissionRule[]>(
+    `/api/v1/commission-rules${suffix ? `?${suffix}` : ""}`,
+  );
+}
+
+export async function upsertCommissionRule(
+  input: CommissionRuleInput,
+): Promise<CommissionRule> {
+  return authenticatedRequest<CommissionRule>("/api/v1/commission-rules", {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteCommissionRule(ruleId: string): Promise<void> {
+  await authenticatedRequest<void>(`/api/v1/commission-rules/${ruleId}`, {
+    method: "DELETE",
+  });
+}
+
 export async function getTenantSettings(): Promise<TenantSettings> {
   return authenticatedRequest<TenantSettings>("/api/v1/tenants/settings");
 }
@@ -1162,6 +1270,18 @@ export async function updateTenantSettings(
     method: "PATCH",
     body: JSON.stringify(changes),
   });
+}
+
+export async function getAiModels(): Promise<{
+  provider: string;
+  models: string[];
+  transcription_models: string[];
+}> {
+  return authenticatedRequest<{
+    provider: string;
+    models: string[];
+    transcription_models: string[];
+  }>("/api/v1/ai/models");
 }
 
 export async function testAiProvider(): Promise<AiProviderTestResult> {
@@ -1306,10 +1426,10 @@ type CreateUserInput = {
   password: string;
   role: "ADMIN" | "COLLABORATOR";
   commission_percentage?: string | null;
-  commission_fixed?: string | null;
   commission_base?: "GROSS" | "NET";
   employment_type?: "EMPLOYEE" | "PARTNER" | "MEI";
   can_manage_ai_inbox?: boolean;
+  can_earn_product_commission?: boolean;
 };
 
 export async function createUser(input: CreateUserInput): Promise<UserSummary> {
@@ -1335,10 +1455,10 @@ type UpdateUserInput = {
   is_active?: boolean;
   role?: "ADMIN" | "COLLABORATOR";
   commission_percentage?: string | null;
-  commission_fixed?: string | null;
   commission_base?: "GROSS" | "NET";
   employment_type?: "EMPLOYEE" | "PARTNER" | "MEI";
   can_manage_ai_inbox?: boolean;
+  can_earn_product_commission?: boolean;
 };
 
 export async function updateUser(
@@ -1647,6 +1767,8 @@ export type CreateInventoryItemInput = {
   quantity: string;
   min_quantity: string;
   unit_cost: string;
+  commission_percentage?: string | null;
+  commission_base?: "GROSS" | "NET";
   is_active?: boolean;
 };
 
@@ -1655,6 +1777,8 @@ type UpdateInventoryItemInput = {
   unit?: string;
   min_quantity?: string;
   unit_cost?: string;
+  commission_percentage?: string | null;
+  commission_base?: "GROSS" | "NET";
   is_active?: boolean;
 };
 
@@ -1838,6 +1962,75 @@ export async function getAiSummary(date?: string): Promise<AiSummary> {
   if (date) params.set("date", date);
   const suffix = params.toString() ? `?${params.toString()}` : "";
   return authenticatedRequest<AiSummary>(`/api/v1/ai/summary${suffix}`);
+}
+
+export type AiDraft = {
+  id: string;
+  kind: "schedule" | "reschedule" | "cancel";
+  summary: string;
+};
+
+export type AiCommandResult = {
+  conversation_id: string;
+  reply: string;
+  drafts: AiDraft[];
+};
+
+export type AiCommandConfirmation = {
+  message: string;
+  appointment_id: string;
+  status: string;
+  starts_at: string;
+  service_name: string;
+  client_name: string;
+  collaborator_name: string;
+};
+
+export async function sendAiCommand(
+  text: string,
+  conversationId?: string | null,
+): Promise<AiCommandResult> {
+  return authenticatedRequest<AiCommandResult>("/api/v1/ai/command", {
+    method: "POST",
+    body: JSON.stringify({
+      text,
+      conversation_id: conversationId ?? null,
+    }),
+  });
+}
+
+export async function confirmAiDraft(
+  draftId: string,
+): Promise<AiCommandConfirmation> {
+  return authenticatedRequest<AiCommandConfirmation>(
+    "/api/v1/ai/command/confirm",
+    {
+      method: "POST",
+      body: JSON.stringify({ draft_id: draftId }),
+    },
+  );
+}
+
+export async function transcribeAiAudio(
+  blob: Blob,
+): Promise<{ text: string }> {
+  const normalized = blob.type.split(";")[0].trim().toLowerCase();
+  const extension =
+    normalized === "audio/mp4"
+      ? "mp4"
+      : normalized === "audio/ogg"
+        ? "ogg"
+        : normalized === "audio/wav" || normalized === "audio/x-wav"
+          ? "wav"
+          : normalized === "audio/mpeg"
+            ? "mp3"
+            : "webm";
+  const form = new FormData();
+  form.append("file", blob, `comando.${extension}`);
+  return authenticatedRequest<{ text: string }>(
+    "/api/v1/ai/command/transcribe",
+    { method: "POST", body: form },
+  );
 }
 
 export async function getAiConversations(): Promise<AiConversation[]> {
@@ -2053,15 +2246,15 @@ export async function getPublicAvailability(
   slug: string,
   token: string,
   serviceId: string,
-  collaboratorId: string,
+  collaboratorId: string | null,
   date: string,
 ): Promise<Availability> {
   const params = new URLSearchParams({
     t: token,
     service_id: serviceId,
-    collaborator_id: collaboratorId,
     date,
   });
+  if (collaboratorId) params.set("collaborator_id", collaboratorId);
   return request<Availability>(
     `/api/v1/public/${encodeURIComponent(slug)}/availability?${params.toString()}`,
   );
@@ -2070,7 +2263,7 @@ export async function getPublicAvailability(
 type PublicAppointmentInput = {
   token: string;
   service_id: string;
-  collaborator_id: string;
+  collaborator_id: string | null;
   starts_at: string;
   full_name: string;
 };

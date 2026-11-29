@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
 import {
+  ApiError,
   getMe,
   getTenantSettings,
   logout,
@@ -50,8 +51,19 @@ const SECTIONS = [
           { href: "/catalogo/pacotes", label: "Pacotes" },
         ],
       },
-      { href: "/estoque", label: "Estoque", icon: "▦", manager: true },
+      {
+        href: "/estoque",
+        label: "Produtos & estoque",
+        icon: "▦",
+        manager: true,
+      },
       { href: "/equipe", label: "Equipe", icon: "◈", manager: true },
+      {
+        href: "/comissoes",
+        label: "Regras de comissão",
+        icon: "％",
+        manager: true,
+      },
       {
         href: "/assinaturas",
         label: "Assinaturas",
@@ -112,9 +124,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState("#4f46e5");
   const [titheEnabled, setTitheEnabled] = useState(false);
   const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({});
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let active = true;
+    setLoadError(null);
     getMe()
       .then((data) => {
         if (!active) return;
@@ -132,13 +147,22 @@ export function AppShell({ children }: { children: ReactNode }) {
             });
         }
       })
-      .catch(() => {
-        if (active) router.replace("/login");
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiError && err.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        setLoadError(
+          err instanceof ApiError
+            ? err.message
+            : "Não foi possível carregar sua sessão. Verifique a conexão.",
+        );
       });
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [router, reloadKey]);
 
   useEffect(() => {
     function handleTheme(event: Event) {
@@ -161,7 +185,20 @@ export function AppShell({ children }: { children: ReactNode }) {
     return (
       <main className="shell">
         <div className="card">
-          <p className="subtitle">Carregando painel…</p>
+          {loadError ? (
+            <>
+              <p className="subtitle">{loadError}</p>
+              <button
+                className="button"
+                type="button"
+                onClick={() => setReloadKey((current) => current + 1)}
+              >
+                Tentar novamente
+              </button>
+            </>
+          ) : (
+            <p className="subtitle">Carregando painel…</p>
+          )}
         </div>
       </main>
     );
