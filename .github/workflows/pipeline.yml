@@ -325,7 +325,7 @@ jobs:
 
       - name: Metadados da imagem
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ needs.preflight.outputs.owner }}/sora-api
           tags: |
@@ -372,7 +372,7 @@ jobs:
 
       - name: Metadados da imagem
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ needs.preflight.outputs.owner }}/sora-web
           tags: |
