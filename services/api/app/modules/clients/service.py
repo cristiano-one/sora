@@ -68,6 +68,8 @@ async def create_client(
         notes_encrypted=(
             encrypt_text(body.notes.strip()) if body.notes else None
         ),
+        whatsapp_opt_in=body.whatsapp_opt_in,
+        automation_paused=body.automation_paused,
     )
     session.add(client)
     await session.commit()
@@ -102,9 +104,20 @@ async def update_client(
         "address_state",
         "score",
         "is_blocked",
+        "whatsapp_opt_in",
+        "automation_paused",
     ):
         if field in changes:
             value = changes[field]
+            if value is None and field in {
+                "full_name",
+                "phone",
+                "score",
+                "is_blocked",
+                "whatsapp_opt_in",
+                "automation_paused",
+            }:
+                continue
             if field == "email" and value is not None:
                 value = str(value)
             if field.startswith("address_") and isinstance(value, str):

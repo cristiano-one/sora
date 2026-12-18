@@ -141,6 +141,10 @@ class TenantSettings(Base):
             "ai_provider IN ('mock', 'groq')",
             name="ck_tenant_settings_ai_provider",
         ),
+        CheckConstraint(
+            "locale IN ('pt-BR', 'en-US', 'es-ES')",
+            name="ck_tenant_settings_locale",
+        ),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(
@@ -161,6 +165,12 @@ class TenantSettings(Base):
         nullable=False,
         default="#4f46e5",
         server_default=text("'#4f46e5'"),
+    )
+    locale: Mapped[str] = mapped_column(
+        String(10),
+        nullable=False,
+        default="pt-BR",
+        server_default=text("'pt-BR'"),
     )
     agent_name: Mapped[str] = mapped_column(
         String(100),

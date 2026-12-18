@@ -53,6 +53,10 @@ async def test_owner_manages_inventory_and_movements(
     assert item["quantity"] == "5.000"
     assert item["low_stock"] is False
     assert item["total_value"] == "17.50"
+    assert item["sale_price"] == "3.50"
+    assert item["kind"] == "SUPPLY"
+    assert item["sku"] is None
+    assert item["margin_percentage"] == "0.00"
 
     entry = await auth_client.post(
         f"{INVENTORY}/{item['id']}/movements",
@@ -122,6 +126,159 @@ async def test_owner_manages_inventory_and_movements(
     )
     assert renamed.status_code == 200
     assert renamed.json()["name"].startswith("Renomeado")
+
+
+async def test_inventory_movement_can_be_edited_and_deleted_with_balance_validation(
+    auth_client,
+    tenant_users,
+) -> None:
+    token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
+    item = await _create_item(auth_client, token, uuid4().hex[:6])
+
+    entry = await auth_client.post(
+        f"{INVENTORY}/{item['id']}/movements",
+        headers=_auth(token),
+        json={
+            "kind": "IN",
+            "quantity": "10.000",
+            "document_type": "NFE",
+            "document_number": "100",
+        },
+    )
+    assert entry.status_code == 201, entry.text
+    movement_id = entry.json()["id"]
+
+    edited = await auth_client.patch(
+        f"{INVENTORY}/{item['id']}/movements/{movement_id}",
+        headers=_auth(token),
+        json={
+            "kind": "IN",
+            "quantity": "6.000",
+            "document_type": "NFE",
+            "document_number": "101",
+        },
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["quantity"] == "6.000"
+    assert edited.json()["document_number"] == "101"
+
+    current = await auth_client.get(INVENTORY, headers=_auth(token))
+    # Saldo inicial 5 + 6 = 11
+    assert next(row for row in current.json() if row["id"] == item["id"])[
+        "quantity"
+    ] == "11.000"
+
+    output = await auth_client.post(
+        f"{INVENTORY}/{item['id']}/movements",
+        headers=_auth(token),
+        json={"kind": "OUT", "quantity": "2.000"},
+    )
+    output_id = output.json()["id"]
+    invalid_edit = await auth_client.patch(
+        f"{INVENTORY}/{item['id']}/movements/{output_id}",
+        headers=_auth(token),
+        json={"kind": "OUT", "quantity": "20.000"},
+    )
+    assert invalid_edit.status_code == 422
+
+    deleted = await auth_client.delete(
+        f"{INVENTORY}/{item['id']}/movements/{output_id}",
+        headers=_auth(token),
+    )
+    assert deleted.status_code == 204
+    current = await auth_client.get(INVENTORY, headers=_auth(token))
+    assert next(row for row in current.json() if row["id"] == item["id"])[
+        "quantity"
+    ] == "11.000"
+
+    adjustment = await auth_client.post(
+        f"{INVENTORY}/{item['id']}/movements",
+        headers=_auth(token),
+        json={"kind": "ADJUSTMENT", "quantity": "7.000"},
+    )
+    adjustment_id = adjustment.json()["id"]
+    edited_adjustment = await auth_client.patch(
+        f"{INVENTORY}/{item['id']}/movements/{adjustment_id}",
+        headers=_auth(token),
+        json={"kind": "ADJUSTMENT", "quantity": "9.000"},
+    )
+    assert edited_adjustment.status_code == 200, edited_adjustment.text
+    current = await auth_client.get(INVENTORY, headers=_auth(token))
+    assert next(row for row in current.json() if row["id"] == item["id"])[
+        "quantity"
+    ] == "9.000"
+    deleted_adjustment = await auth_client.delete(
+        f"{INVENTORY}/{item['id']}/movements/{adjustment_id}",
+        headers=_auth(token),
+    )
+    assert deleted_adjustment.status_code == 204
+    current = await auth_client.get(INVENTORY, headers=_auth(token))
+    assert next(row for row in current.json() if row["id"] == item["id"])[
+        "quantity"
+    ] == "11.000"
+
+
+async def test_inventory_product_sale_price_kind_sku_and_margin(
+    auth_client,
+    tenant_users,
+) -> None:
+    token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
+    sku = f"SKU-{uuid4().hex[:8]}"
+    created = await auth_client.post(
+        INVENTORY,
+        headers=_auth(token),
+        json={
+            "name": f"Produto {uuid4().hex[:6]}",
+            "sku": sku,
+            "kind": "PRODUCT",
+            "unit": "un",
+            "quantity": "3",
+            "min_quantity": "1",
+            "unit_cost": "10.00",
+            "sale_price": "25.00",
+        },
+    )
+    assert created.status_code == 201, created.text
+    product = created.json()
+    assert product["kind"] == "PRODUCT"
+    assert product["sku"] == sku
+    assert product["sale_price"] == "25.00"
+    assert product["margin_percentage"] == "60.00"
+
+    duplicate_sku = await auth_client.post(
+        INVENTORY,
+        headers=_auth(token),
+        json={
+            "name": f"Outro {uuid4().hex[:6]}",
+            "sku": sku,
+            "kind": "PRODUCT",
+            "unit_cost": "10.00",
+            "sale_price": "20.00",
+        },
+    )
+    assert duplicate_sku.status_code == 409
+
+    invalid_product = await auth_client.post(
+        INVENTORY,
+        headers=_auth(token),
+        json={
+            "name": f"Sem preço {uuid4().hex[:6]}",
+            "kind": "PRODUCT",
+            "unit_cost": "10.00",
+            "sale_price": "0.00",
+        },
+    )
+    assert invalid_product.status_code == 422
+
+    updated = await auth_client.patch(
+        f"{INVENTORY}/{product['id']}",
+        headers=_auth(token),
+        json={"sku": None, "sale_price": "30.00"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["sku"] is None
+    assert updated.json()["sale_price"] == "30.00"
+    assert updated.json()["margin_percentage"] == "66.67"
 
 
 async def test_inventory_document_fields_only_for_entries(

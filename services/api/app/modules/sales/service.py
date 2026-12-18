@@ -202,7 +202,7 @@ async def add_item(
             raise SaleValidationError("Produto/insumo não encontrado")
         description = description or inventory.name
         unit_price = (
-            unit_price if unit_price is not None else inventory.unit_cost
+            unit_price if unit_price is not None else inventory.sale_price
         )
         cost = body.cost if body.cost is not None else inventory.unit_cost
 

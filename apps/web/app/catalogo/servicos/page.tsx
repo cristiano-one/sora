@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   createService,
@@ -16,16 +17,27 @@ import {
 } from "@/lib/api";
 import { formatPrice } from "@/lib/public";
 
-function commissionLabel(service: Service): string {
+type Translate = (
+  key: string,
+  vars?: Record<string, string | number>,
+  fallback?: string,
+) => string;
+
+function commissionLabel(service: Service, t: Translate): string {
   const parts: string[] = [];
   if (service.commission_percentage) {
     parts.push(`${service.commission_percentage}%`);
   }
   if (parts.length === 0) return "—";
-  return `${parts.join(" ")} · ${service.commission_base}`;
+  const base =
+    service.commission_base === "GROSS"
+      ? t("catalog.services.baseGross")
+      : t("catalog.services.baseNet");
+  return `${parts.join(" ")} · ${base}`;
 }
 
 export default function ServicesPage() {
+  const { t } = useI18n();
   const [me, setMe] = useState<Me | null>(null);
   const [services, setServices] = useState<Service[]>([]);
   const [name, setName] = useState("");
@@ -62,7 +74,9 @@ export default function ServicesPage() {
       .catch((err) => {
         if (active) {
           setError(
-            err instanceof ApiError ? err.message : "Falha ao carregar serviços.",
+            err instanceof ApiError
+              ? err.message
+              : t("catalog.services.loadError"),
           );
         }
       })
@@ -72,7 +86,7 @@ export default function ServicesPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [t]);
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -101,7 +115,9 @@ export default function ServicesPage() {
       await loadServices();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao salvar serviço.",
+        err instanceof ApiError
+          ? err.message
+          : t("catalog.services.saveError"),
       );
     } finally {
       setSaving(false);
@@ -138,7 +154,13 @@ export default function ServicesPage() {
   }
 
   async function handleDelete(service: Service) {
-    if (!window.confirm(`Excluir o serviço ${service.name}?`)) return;
+    if (
+      !window.confirm(
+        t("catalog.services.confirmDelete", { name: service.name }),
+      )
+    ) {
+      return;
+    }
     setError(null);
     try {
       await deleteService(service.id);
@@ -146,7 +168,9 @@ export default function ServicesPage() {
       await loadServices();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao excluir serviço.",
+        err instanceof ApiError
+          ? err.message
+          : t("catalog.services.deleteError"),
       );
     }
   }
@@ -158,7 +182,9 @@ export default function ServicesPage() {
       await loadServices();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao atualizar serviço.",
+        err instanceof ApiError
+          ? err.message
+          : t("catalog.services.updateError"),
       );
     }
   }
@@ -168,19 +194,16 @@ export default function ServicesPage() {
       <div className="page">
         <header className="page-header">
           <div>
-            <h1>Serviços</h1>
-            <p>
-              Duração real, buffer, preço, custo de insumo e regra de sinal por
-              serviço.
-            </p>
+            <h1>{t("catalog.services.title")}</h1>
+            <p>{t("catalog.services.subtitle")}</p>
           </div>
           {isManager ? (
             <div className="ai-command-actions">
               <Link className="button button-ghost" href="/estoque">
-                Produtos &amp; estoque
+                {t("catalog.services.productsStockLink")}
               </Link>
               <Link className="button button-ghost" href="/comissoes">
-                Regras de comissão
+                {t("catalog.services.commissionRulesLink")}
               </Link>
             </div>
           ) : null}
@@ -191,24 +214,26 @@ export default function ServicesPage() {
         <div className={`admin-grid ${isManager ? "" : "admin-grid-wide"}`}>
           <section className="panel">
             <div className="panel-title">
-              <h2>Serviços cadastrados</h2>
-              <span className="muted-small">{services.length} cadastrados</span>
+              <h2>{t("catalog.services.listTitle")}</h2>
+              <span className="muted-small">
+                {t("catalog.services.count", { count: services.length })}
+              </span>
             </div>
             {loading ? (
-              <p className="table-empty">Carregando…</p>
+              <p className="table-empty">{t("catalog.services.loading")}</p>
             ) : services.length === 0 ? (
-              <p className="table-empty">Nenhum serviço cadastrado.</p>
+              <p className="table-empty">{t("catalog.services.empty")}</p>
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Serviço</th>
-                      <th>Duração</th>
-                      <th>Preço</th>
-                      <th>Comissão padrão</th>
-                      <th>Sinal</th>
-                      <th>Status</th>
+                      <th>{t("catalog.services.colService")}</th>
+                      <th>{t("catalog.services.colDuration")}</th>
+                      <th>{t("catalog.services.colPrice")}</th>
+                      <th>{t("catalog.services.colDefaultCommission")}</th>
+                      <th>{t("catalog.services.colDeposit")}</th>
+                      <th>{t("catalog.services.colStatus")}</th>
                       {isManager ? <th /> : null}
                     </tr>
                   </thead>
@@ -232,7 +257,7 @@ export default function ServicesPage() {
                         <td className="price-cell">
                           {formatPrice(service.price)}
                         </td>
-                        <td>{commissionLabel(service)}</td>
+                        <td>{commissionLabel(service, t)}</td>
                         <td className="price-cell">
                           {service.requires_deposit
                             ? formatPrice(service.deposit_amount)
@@ -240,9 +265,13 @@ export default function ServicesPage() {
                         </td>
                         <td>
                           {service.is_active ? (
-                            <span className="pill pill-active">Ativo</span>
+                            <span className="pill pill-active">
+                              {t("catalog.services.statusActive")}
+                            </span>
                           ) : (
-                            <span className="pill">Inativo</span>
+                            <span className="pill">
+                              {t("catalog.services.statusInactive")}
+                            </span>
                           )}
                         </td>
                         {isManager ? (
@@ -253,21 +282,23 @@ export default function ServicesPage() {
                                 type="button"
                                 onClick={() => startEdit(service)}
                               >
-                                Editar
+                                {t("catalog.services.edit")}
                               </button>
                               <button
                                 className="button button-ghost button-small"
                                 type="button"
                                 onClick={() => toggleActive(service)}
                               >
-                                {service.is_active ? "Desativar" : "Ativar"}
+                                {service.is_active
+                                  ? t("catalog.services.deactivate")
+                                  : t("catalog.services.activate")}
                               </button>
                               <button
                                 className="button button-ghost button-small button-danger"
                                 type="button"
                                 onClick={() => handleDelete(service)}
                               >
-                                Excluir
+                                {t("catalog.services.delete")}
                               </button>
                             </div>
                           </td>
@@ -283,20 +314,26 @@ export default function ServicesPage() {
           {isManager ? (
             <section className="panel">
               <div className="panel-title">
-                <h2>{editing ? "Editar serviço" : "Novo serviço"}</h2>
+                <h2>
+                  {editing
+                    ? t("catalog.services.formEditTitle")
+                    : t("catalog.services.formNewTitle")}
+                </h2>
                 {editing ? (
                   <button
                     className="button button-ghost button-small"
                     type="button"
                     onClick={cancelEdit}
                   >
-                    Cancelar edição
+                    {t("catalog.services.cancelEdit")}
                   </button>
                 ) : null}
               </div>
               <form onSubmit={handleSave}>
                 <div className="field">
-                  <label htmlFor="service-name">Nome</label>
+                  <label htmlFor="service-name">
+                    {t("catalog.services.fieldName")}
+                  </label>
                   <input
                     id="service-name"
                     value={name}
@@ -307,7 +344,9 @@ export default function ServicesPage() {
                 </div>
                 <div className="form-grid">
                   <div className="field">
-                    <label htmlFor="service-duration">Duração (min)</label>
+                    <label htmlFor="service-duration">
+                    {t("catalog.services.fieldDuration")}
+                  </label>
                     <input
                       id="service-duration"
                       type="number"
@@ -318,7 +357,9 @@ export default function ServicesPage() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="service-buffer">Buffer (min)</label>
+                    <label htmlFor="service-buffer">
+                    {t("catalog.services.fieldBuffer")}
+                  </label>
                     <input
                       id="service-buffer"
                       type="number"
@@ -328,7 +369,9 @@ export default function ServicesPage() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="service-price">Preço (R$)</label>
+                    <label htmlFor="service-price">
+                    {t("catalog.services.fieldPrice")}
+                  </label>
                     <input
                       id="service-price"
                       value={price}
@@ -337,7 +380,9 @@ export default function ServicesPage() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="service-cost">Custo (R$)</label>
+                    <label htmlFor="service-cost">
+                    {t("catalog.services.fieldCost")}
+                  </label>
                     <input
                       id="service-cost"
                       value={cost}
@@ -346,7 +391,7 @@ export default function ServicesPage() {
                   </div>
                   <div className="field">
                     <label htmlFor="service-commission-percentage">
-                      Comissão % (opcional)
+                      {t("catalog.services.fieldCommission")}
                     </label>
                     <input
                       id="service-commission-percentage"
@@ -355,12 +400,14 @@ export default function ServicesPage() {
                         setCommissionPercentage(event.target.value)
                       }
                       inputMode="decimal"
-                      placeholder="herda do profissional"
+                      placeholder={t(
+                        "catalog.services.commissionPlaceholder",
+                      )}
                     />
                   </div>
                   <div className="field">
                     <label htmlFor="service-commission-base">
-                      Base da comissão
+                      {t("catalog.services.fieldCommissionBase")}
                     </label>
                     <select
                       id="service-commission-base"
@@ -371,8 +418,12 @@ export default function ServicesPage() {
                         )
                       }
                     >
-                      <option value="GROSS">Bruto</option>
-                      <option value="NET">Líquido (bruto - custo)</option>
+                      <option value="GROSS">
+                        {t("catalog.services.baseGross")}
+                      </option>
+                      <option value="NET">
+                        {t("catalog.services.baseNet")}
+                      </option>
                     </select>
                   </div>
                 </div>
@@ -386,13 +437,15 @@ export default function ServicesPage() {
                       setRequiresDeposit(event.target.checked)
                     }
                   />
-                  <label htmlFor="service-deposit">Exige sinal</label>
+                  <label htmlFor="service-deposit">
+                    {t("catalog.services.requiresDeposit")}
+                  </label>
                 </div>
 
                 {requiresDeposit ? (
                   <div className="field">
                     <label htmlFor="service-deposit-amount">
-                      Valor do sinal (R$)
+                      {t("catalog.services.depositAmount")}
                     </label>
                     <input
                       id="service-deposit-amount"
@@ -414,16 +467,16 @@ export default function ServicesPage() {
                     }
                   />
                   <label htmlFor="service-price-visible">
-                    Mostrar preço no link público
+                    {t("catalog.services.showAveragePrice")}
                   </label>
                 </div>
 
                 <button className="button" type="submit" disabled={saving}>
                   {saving
-                    ? "Salvando…"
+                    ? t("catalog.services.saving")
                     : editing
-                      ? "Salvar alterações"
-                      : "Cadastrar serviço"}
+                      ? t("catalog.services.saveChanges")
+                      : t("catalog.services.create")}
                 </button>
               </form>
             </section>

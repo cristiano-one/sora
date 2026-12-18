@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from redis.asyncio import Redis
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,12 +16,16 @@ from app.api.schemas.public_booking import (
     PublicAppointmentCreateRequest,
     PublicAppointmentResponse,
     PublicCheckinResponse,
+    PublicClientBenefitsResponse,
     PublicContextResponse,
+    PublicRescheduleRequest,
+    PublicSelfAppointmentResponse,
 )
 from app.api.schemas.subscriptions import (
     PublicSubscriptionCreateRequest,
     PublicSubscriptionResponse,
 )
+from app.core.audit import client_ip
 from app.core.internal_auth import verify_internal_token
 from app.core.redis import get_redis
 from app.db.rls import set_tenant_context
@@ -30,16 +34,22 @@ from app.models import Appointment, AppointmentStatus, Tenant
 from app.modules.agenda.public_service import (
     InvalidMagicLinkError,
     PaymentNotFoundError,
+    PublicAppointmentNotFoundError,
     PublicBookingConflictError,
     PublicBookingError,
     PublicTenantNotFoundError,
     create_magic_link,
     get_public_context,
     public_availability,
+    public_cancel_self_appointment,
+    public_client_benefits,
     public_confirm_mock_payment,
+    public_confirm_self_appointment,
     public_create_appointment,
     public_create_subscription,
     public_get_payment,
+    public_list_self_appointments,
+    public_reschedule_self_appointment,
 )
 from app.modules.agenda.service import (
     AgendaBusyError,
@@ -67,6 +77,11 @@ def _map_public_error(exc: Exception) -> HTTPException:
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Pagamento não encontrado",
         )
+    if isinstance(exc, PublicAppointmentNotFoundError):
+        return HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Agendamento não encontrado",
+        )
     if isinstance(exc, PublicBookingConflictError):
         return HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -84,11 +99,11 @@ def _map_public_error(exc: Exception) -> HTTPException:
         )
     if isinstance(exc, (PublicBookingError, InvalidAppointmentError)):
         return HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         )
     return HTTPException(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         detail="Não foi possível concluir o agendamento",
     )
 
@@ -134,7 +149,9 @@ async def _checkin_response(
         await set_tenant_context(session, UUID(str(tenant_id)))
     return PublicCheckinResponse(
         tenant_name=tenant.name,
-        client_name=appointment.client.full_name.split(" ")[0],
+        client_name=(
+            appointment.client_name or appointment.client.full_name
+        ).split(" ")[0],
         service_name=appointment.service.name,
         collaborator_name=appointment.collaborator.full_name,
         starts_at=appointment.starts_at,
@@ -349,6 +366,159 @@ async def public_payment_mock_confirm_endpoint(
         PublicBookingError,
         PublicBookingConflictError,
         PaymentNotFoundError,
+    ) as exc:
+        raise _map_public_error(exc) from exc
+
+
+@router.get(
+    "/{slug}/appointments",
+    response_model=list[PublicSelfAppointmentResponse],
+    summary="Lista os próprios agendamentos pelo link mágico",
+)
+async def public_list_self_appointments_endpoint(
+    slug: str,
+    t: str = Query(...),
+    session: AsyncSession = Depends(get_session),
+    redis: Redis = Depends(get_redis),
+) -> list[PublicSelfAppointmentResponse]:
+    try:
+        return await public_list_self_appointments(
+            session,
+            redis,
+            slug=slug,
+            token=t,
+        )
+    except (
+        InvalidMagicLinkError,
+        PublicTenantNotFoundError,
+        PublicBookingError,
+    ) as exc:
+        raise _map_public_error(exc) from exc
+
+
+@router.get(
+    "/{slug}/benefits",
+    response_model=PublicClientBenefitsResponse,
+    summary="Créditos e cotas ativos do próprio cliente",
+)
+async def public_client_benefits_endpoint(
+    slug: str,
+    t: str = Query(...),
+    session: AsyncSession = Depends(get_session),
+    redis: Redis = Depends(get_redis),
+) -> PublicClientBenefitsResponse:
+    try:
+        return await public_client_benefits(
+            session,
+            redis,
+            slug=slug,
+            token=t,
+        )
+    except (
+        InvalidMagicLinkError,
+        PublicTenantNotFoundError,
+        PublicBookingError,
+    ) as exc:
+        raise _map_public_error(exc) from exc
+
+
+@router.post(
+    "/{slug}/appointments/{appointment_id}/confirm",
+    response_model=PublicSelfAppointmentResponse,
+    summary="Confirma o próprio agendamento",
+)
+async def public_confirm_self_appointment_endpoint(
+    slug: str,
+    appointment_id: UUID,
+    request: Request,
+    t: str = Query(...),
+    session: AsyncSession = Depends(get_session),
+    redis: Redis = Depends(get_redis),
+) -> PublicSelfAppointmentResponse:
+    try:
+        return await public_confirm_self_appointment(
+            session,
+            redis,
+            slug=slug,
+            token=t,
+            appointment_id=appointment_id,
+            ip_address=client_ip(request),
+        )
+    except (
+        InvalidMagicLinkError,
+        PublicTenantNotFoundError,
+        PublicBookingError,
+        PublicAppointmentNotFoundError,
+        PublicBookingConflictError,
+    ) as exc:
+        raise _map_public_error(exc) from exc
+
+
+@router.post(
+    "/{slug}/appointments/{appointment_id}/cancel",
+    response_model=PublicSelfAppointmentResponse,
+    summary="Cancela o próprio agendamento",
+)
+async def public_cancel_self_appointment_endpoint(
+    slug: str,
+    appointment_id: UUID,
+    request: Request,
+    t: str = Query(...),
+    session: AsyncSession = Depends(get_session),
+    redis: Redis = Depends(get_redis),
+) -> PublicSelfAppointmentResponse:
+    try:
+        return await public_cancel_self_appointment(
+            session,
+            redis,
+            slug=slug,
+            token=t,
+            appointment_id=appointment_id,
+            ip_address=client_ip(request),
+        )
+    except (
+        InvalidMagicLinkError,
+        PublicTenantNotFoundError,
+        PublicBookingError,
+        PublicAppointmentNotFoundError,
+        PublicBookingConflictError,
+    ) as exc:
+        raise _map_public_error(exc) from exc
+
+
+@router.post(
+    "/{slug}/appointments/{appointment_id}/reschedule",
+    response_model=PublicSelfAppointmentResponse,
+    summary="Reagenda o próprio agendamento",
+)
+async def public_reschedule_self_appointment_endpoint(
+    slug: str,
+    appointment_id: UUID,
+    body: PublicRescheduleRequest,
+    request: Request,
+    t: str = Query(...),
+    session: AsyncSession = Depends(get_session),
+    redis: Redis = Depends(get_redis),
+) -> PublicSelfAppointmentResponse:
+    try:
+        return await public_reschedule_self_appointment(
+            session,
+            redis,
+            slug=slug,
+            token=t,
+            appointment_id=appointment_id,
+            starts_at=body.starts_at,
+            ip_address=client_ip(request),
+        )
+    except (
+        InvalidMagicLinkError,
+        PublicTenantNotFoundError,
+        PublicBookingError,
+        PublicAppointmentNotFoundError,
+        PublicBookingConflictError,
+        InvalidAppointmentError,
+        AgendaBusyError,
+        SlotUnavailableError,
     ) as exc:
         raise _map_public_error(exc) from exc
 

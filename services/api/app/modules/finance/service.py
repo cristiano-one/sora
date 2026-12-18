@@ -16,6 +16,7 @@ from app.api.schemas.finance import (
     CommissionItemResponse,
     CommissionSummaryResponse,
     DreResponse,
+    FinancialAccountOptionResponse,
     FinancialAccountResponse,
     FinancialEntryCreateRequest,
     FinancialEntryResponse,
@@ -28,6 +29,7 @@ from app.models import (
     AccountType,
     Appointment,
     AppointmentStatus,
+    EmploymentType,
     FinancialAccount,
     FinancialCategory,
     FinancialEntry,
@@ -58,6 +60,7 @@ DEDUCTION_CATEGORIES = (
 COST_CATEGORIES = (
     FinancialCategory.SUPPLIES.value,
     FinancialCategory.COMMISSION.value,
+    FinancialCategory.PARTNER_PAYOUT.value,
 )
 OPERATING_CATEGORIES = (
     FinancialCategory.RENT.value,
@@ -87,6 +90,7 @@ class FinanceInUseError(Exception):
 @dataclass
 class _CommissionAccumulator:
     name: str
+    employment_type: EmploymentType
     count: int = 0
     sales_count: int = 0
     gross: Decimal = field(default_factory=lambda: ZERO)
@@ -168,6 +172,26 @@ async def list_accounts(session: AsyncSession) -> list[FinancialAccountResponse]
         )
     ).all()
     return [_account_response(account) for account in accounts]
+
+
+async def list_account_options(
+    session: AsyncSession,
+) -> list[FinancialAccountOptionResponse]:
+    """Lista opções de conta sem expor saldos (uso por ADMIN/OWNER)."""
+    accounts = (
+        await session.scalars(
+            select(FinancialAccount).order_by(FinancialAccount.name)
+        )
+    ).all()
+    return [
+        FinancialAccountOptionResponse(
+            id=account.id,
+            name=account.name,
+            type=account.type,
+            is_active=account.is_active,
+        )
+        for account in accounts
+    ]
 
 
 async def get_account(
@@ -483,7 +507,10 @@ async def commission_items(
             ).amount
         accumulator = grouped.get(collaborator.id)
         if accumulator is None:
-            accumulator = _CommissionAccumulator(name=collaborator.full_name)
+            accumulator = _CommissionAccumulator(
+                name=collaborator.full_name,
+                employment_type=collaborator.employment_type,
+            )
             grouped[collaborator.id] = accumulator
         accumulator.count += 1
         accumulator.gross += service.price
@@ -503,7 +530,10 @@ async def commission_items(
             continue
         accumulator = grouped.get(collaborator.id)
         if accumulator is None:
-            accumulator = _CommissionAccumulator(name=collaborator.full_name)
+            accumulator = _CommissionAccumulator(
+                name=collaborator.full_name,
+                employment_type=collaborator.employment_type,
+            )
             grouped[collaborator.id] = accumulator
         appointment_service_id = (
             sale.appointment.service_id
@@ -537,6 +567,7 @@ async def commission_items(
         CommissionItemResponse(
             collaborator_id=collaborator_id,
             collaborator_name=accumulator.name,
+            employment_type=accumulator.employment_type,
             completed_appointments=accumulator.count,
             completed_sales=accumulator.sales_count,
             gross_revenue=accumulator.gross.quantize(CENT),
@@ -689,7 +720,9 @@ async def sales(
             SaleItemResponse(
                 appointment_id=appointment.id,
                 starts_at=appointment.starts_at,
-                client_name=appointment.client.full_name,
+                client_name=(
+                    appointment.client_name or appointment.client.full_name
+                ),
                 service_name=service.name,
                 collaborator_name=collaborator.full_name,
                 gross_amount=service.price.quantize(CENT),

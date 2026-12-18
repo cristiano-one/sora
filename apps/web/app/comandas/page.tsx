@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   cancelSaleInvoice,
@@ -14,28 +15,13 @@ import {
   type FiscalInvoice,
   type Me,
   type Sale,
-  type SaleStatus,
 } from "@/lib/api";
 import { formatIsoDate, todayInTenant } from "@/lib/agenda";
 import { sumMoney } from "@/lib/finance";
 import { formatPrice } from "@/lib/public";
 
-const STATUS_LABEL: Record<SaleStatus, string> = {
-  OPEN: "Aberta",
-  PAID: "Paga",
-  CANCELLED: "Cancelada",
-};
-
-const PAYMENT_LABEL: Record<string, string> = {
-  PIX: "Pix",
-  CASH: "Dinheiro",
-  CARD: "Cartão",
-  BOLETO: "Boleto",
-  TRANSFER: "Transferência",
-  OTHER: "Outro",
-};
-
 export default function SalesHistoryPage() {
+  const { t } = useI18n();
   const today = todayInTenant();
   const [me, setMe] = useState<Me | null>(null);
   const [fromDate, setFromDate] = useState(`${today.slice(0, 7)}-01`);
@@ -69,12 +55,12 @@ export default function SalesHistoryPage() {
       setInvoices(map);
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao carregar comandas.",
+        err instanceof ApiError ? err.message : t("ops.sales.loadError"),
       );
     } finally {
       setLoading(false);
     }
-  }, [fromDate, toDate]);
+  }, [fromDate, t, toDate]);
 
   useEffect(() => {
     let active = true;
@@ -83,12 +69,12 @@ export default function SalesHistoryPage() {
         if (active) setMe(data);
       })
       .catch(() => {
-        if (active) setError("Sessão expirada.");
+        if (active) setError(t("ops.sales.sessionExpired"));
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (me?.role === "OWNER" || me?.role === "ADMIN") void load();
@@ -102,10 +88,10 @@ export default function SalesHistoryPage() {
     try {
       const invoice = await issueSaleInvoice(sale.id);
       setInvoices((current) => ({ ...current, [sale.id]: invoice }));
-      setNotice(`NFS-e ${invoice.number} emitida.`);
+      setNotice(t("ops.sales.invoiceIssued", { number: invoice.number }));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao emitir NFS-e.",
+        err instanceof ApiError ? err.message : t("ops.sales.issueError"),
       );
     } finally {
       setBusyId(null);
@@ -113,17 +99,19 @@ export default function SalesHistoryPage() {
   }
 
   async function handleCancel(sale: Sale) {
-    if (!window.confirm("Cancelar a NFS-e desta comanda?")) return;
+    if (!window.confirm(t("ops.sales.cancelInvoiceConfirm"))) return;
     setBusyId(sale.id);
     setError(null);
     setNotice(null);
     try {
       const invoice = await cancelSaleInvoice(sale.id);
       setInvoices((current) => ({ ...current, [sale.id]: invoice }));
-      setNotice(`NFS-e ${invoice.number} cancelada.`);
+      setNotice(t("ops.sales.invoiceCancelled", { number: invoice.number }));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao cancelar NFS-e.",
+        err instanceof ApiError
+          ? err.message
+          : t("ops.sales.cancelInvoiceError"),
       );
     } finally {
       setBusyId(null);
@@ -142,19 +130,17 @@ export default function SalesHistoryPage() {
       <div className="page">
         <header className="page-header">
           <div>
-            <h1>Comandas</h1>
-            <p>
-              Histórico de comandas, pagamentos e emissão de NFS-e.
-            </p>
+            <h1>{t("ops.sales.title")}</h1>
+            <p>{t("ops.sales.subtitle")}</p>
           </div>
           <Link className="button button-ghost button-small" href="/agenda">
-            Abrir agenda
+            {t("ops.sales.openSchedule")}
           </Link>
         </header>
 
         <section className="panel finance-filter">
           <div className="field">
-            <label htmlFor="sales-from">De</label>
+            <label htmlFor="sales-from">{t("ops.sales.from")}</label>
             <input
               id="sales-from"
               type="date"
@@ -163,7 +149,7 @@ export default function SalesHistoryPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="sales-to">Até</label>
+            <label htmlFor="sales-to">{t("ops.sales.to")}</label>
             <input
               id="sales-to"
               type="date"
@@ -172,10 +158,12 @@ export default function SalesHistoryPage() {
             />
           </div>
           <button className="button" type="button" onClick={() => load()}>
-            Atualizar
+            {t("ops.sales.refresh")}
           </button>
           <span className="pill pill-active">
-            Pagas: {formatPrice(paidTotal)}
+            {t("ops.sales.paidTotal", {
+              amount: formatPrice(paidTotal) ?? "",
+            })}
           </span>
         </section>
 
@@ -183,29 +171,29 @@ export default function SalesHistoryPage() {
         {notice ? <p className="public-notice">{notice}</p> : null}
 
         {me && !isManager ? (
-          <p className="error">Acesso restrito a gestores.</p>
+          <p className="error">{t("ops.sales.restricted")}</p>
         ) : (
           <section className="panel">
             <div className="panel-title">
-              <h2>Comandas do período</h2>
+              <h2>{t("ops.sales.periodTitle")}</h2>
               <span className="muted-small">{sales.length}</span>
             </div>
             {loading ? (
-              <p className="table-empty">Carregando…</p>
+              <p className="table-empty">{t("common.loading")}</p>
             ) : sales.length === 0 ? (
-              <p className="table-empty">Nenhuma comanda no período.</p>
+              <p className="table-empty">{t("ops.sales.empty")}</p>
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Data</th>
-                      <th>Cliente</th>
-                      <th>Profissional</th>
-                      <th>Total</th>
-                      <th>Pagamento</th>
-                      <th>Status</th>
-                      <th>NFS-e</th>
+                      <th>{t("ops.sales.colDate")}</th>
+                      <th>{t("ops.sales.colClient")}</th>
+                      <th>{t("ops.sales.colProfessional")}</th>
+                      <th>{t("ops.sales.colTotal")}</th>
+                      <th>{t("ops.sales.colPayment")}</th>
+                      <th>{t("ops.sales.colStatus")}</th>
+                      <th>{t("ops.sales.colInvoice")}</th>
                       <th />
                     </tr>
                   </thead>
@@ -218,7 +206,9 @@ export default function SalesHistoryPage() {
                           <td>
                             <strong>{sale.client_name}</strong>
                             <div className="muted-small">
-                              {sale.items.length} item(ns)
+                              {t("ops.sales.itemsCount", {
+                                count: sale.items.length,
+                              })}
                             </div>
                           </td>
                           <td>{sale.collaborator_name ?? "—"}</td>
@@ -227,8 +217,11 @@ export default function SalesHistoryPage() {
                           </td>
                           <td>
                             {sale.payment_method
-                              ? PAYMENT_LABEL[sale.payment_method] ??
-                                sale.payment_method
+                              ? t(
+                                  `ops.sales.payment.${sale.payment_method}`,
+                                  undefined,
+                                  sale.payment_method,
+                                )
                               : "—"}
                           </td>
                           <td>
@@ -241,7 +234,11 @@ export default function SalesHistoryPage() {
                                     : ""
                               }`}
                             >
-                              {STATUS_LABEL[sale.status]}
+                              {t(
+                                `ops.sales.status.${sale.status}`,
+                                undefined,
+                                sale.status,
+                              )}
                             </span>
                           </td>
                           <td>
@@ -249,7 +246,11 @@ export default function SalesHistoryPage() {
                               <>
                                 <strong>{invoice.number}</strong>
                                 <div className="muted-small">
-                                  {invoice.status}
+                                  {t(
+                                    `ops.sales.invoiceStatus.${invoice.status}`,
+                                    undefined,
+                                    invoice.status,
+                                  )}
                                 </div>
                               </>
                             ) : (
@@ -265,7 +266,7 @@ export default function SalesHistoryPage() {
                                   disabled={busyId === sale.id}
                                   onClick={() => handleCancel(sale)}
                                 >
-                                  Cancelar NFS-e
+                                  {t("ops.sales.cancelInvoice")}
                                 </button>
                               ) : !invoice ? (
                                 <button
@@ -275,8 +276,8 @@ export default function SalesHistoryPage() {
                                   onClick={() => handleIssue(sale)}
                                 >
                                   {busyId === sale.id
-                                    ? "Emitindo…"
-                                    : "Emitir NFS-e"}
+                                    ? t("ops.sales.issuing")
+                                    : t("ops.sales.issueInvoice")}
                                 </button>
                               ) : null
                             ) : null}

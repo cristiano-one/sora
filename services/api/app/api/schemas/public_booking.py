@@ -1,6 +1,6 @@
 """Contratos públicos do link mágico (sem login)."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -50,6 +50,7 @@ class PublicContextResponse(BaseModel):
     tenant_slug: str
     client_name: str | None
     theme_primary_color: str
+    locale: str
     services: list[PublicServiceResponse]
     professionals: list[PublicProfessionalResponse]
     plans: list[PublicSubscriptionPlanResponse]
@@ -96,3 +97,45 @@ class PublicCheckinResponse(BaseModel):
     status: AppointmentStatus
     checked_in_at: datetime | None
     can_checkin: bool
+
+
+class PublicRescheduleRequest(BaseModel):
+    """Novo horário escolhido pelo próprio cliente."""
+
+    starts_at: datetime
+
+
+class PublicSelfAppointmentResponse(BaseModel):
+    """Agendamento do próprio cliente no autoatendimento (Zero-Leak)."""
+
+    id: UUID
+    service_id: UUID
+    service_name: str
+    collaborator_id: UUID
+    collaborator_name: str
+    starts_at: datetime
+    ends_at: datetime
+    status: AppointmentStatus
+    deposit_amount: Decimal | None
+    used_subscription: bool
+    checked_in_at: datetime | None
+    checkin_url: str | None
+
+
+class PublicCreditResponse(BaseModel):
+    """Crédito ativo do próprio cliente (sem IDs internos)."""
+
+    amount: Decimal
+    used_amount: Decimal
+    remaining_amount: Decimal
+    reason: str
+    reference: str
+    expires_at: date
+    is_available: bool
+
+
+class PublicClientBenefitsResponse(BaseModel):
+    """Plano/cotas e créditos ativos do próprio cliente."""
+
+    subscription: PublicSubscriptionResponse | None
+    credits: list[PublicCreditResponse]

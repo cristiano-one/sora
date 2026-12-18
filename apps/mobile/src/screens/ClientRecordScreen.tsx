@@ -26,8 +26,9 @@ import {
   type Me,
 } from "../api";
 import { formatIsoDate } from "../format";
-import { colors } from "../theme";
-import { ui } from "../ui";
+import { useI18n } from "../I18nProvider";
+import { interpolate } from "../i18n";
+import { useTheme } from "../ThemeProvider";
 
 function fileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -42,6 +43,8 @@ export function ClientRecordScreen({
   client: Client;
   onBack: () => void;
 }) {
+  const { colors, ui } = useTheme();
+  const { t } = useI18n();
   const [records, setRecords] = useState<MedicalRecord[]>([]);
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
@@ -67,7 +70,9 @@ export function ClientRecordScreen({
       .catch((err) => {
         if (active) {
           setError(
-            err instanceof ApiError ? err.message : "Falha ao carregar prontuário.",
+            err instanceof ApiError
+              ? err.message
+              : t("record.loadError", "Falha ao carregar prontuário."),
           );
         }
       })
@@ -77,13 +82,15 @@ export function ClientRecordScreen({
     return () => {
       active = false;
     };
-  }, [client.id]);
+  }, [client.id, t]);
 
   async function handleCreateRecord() {
     setError(null);
     setNotice(null);
     if (!title.trim() || !notes.trim()) {
-      setError("Informe título e notas clínicas.");
+      setError(
+        t("record.validationRequired", "Informe título e notas clínicas."),
+      );
       return;
     }
     setSaving(true);
@@ -95,10 +102,12 @@ export function ClientRecordScreen({
       setTitle("");
       setNotes("");
       await load();
-      setNotice("Evolução registrada.");
+      setNotice(t("record.saved", "Evolução registrada."));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao salvar evolução.",
+        err instanceof ApiError
+          ? err.message
+          : t("record.saveError", "Falha ao salvar evolução."),
       );
     } finally {
       setSaving(false);
@@ -110,10 +119,14 @@ export function ClientRecordScreen({
     setNotice(null);
     try {
       await addLgpdConsent(client.id);
-      setNotice("Consentimento LGPD registrado.");
+      setNotice(
+        t("record.consentRegistered", "Consentimento LGPD registrado."),
+      );
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao registrar consentimento.",
+        err instanceof ApiError
+          ? err.message
+          : t("record.consentError", "Falha ao registrar consentimento."),
       );
     }
   }
@@ -128,14 +141,16 @@ export function ClientRecordScreen({
       if (source === "camera") {
         const permission = await ImagePicker.requestCameraPermissionsAsync();
         if (!permission.granted) {
-          setError("Permissão de câmera negada.");
+          setError(t("record.cameraPermission", "Permissão de câmera negada."));
           return;
         }
       } else {
         const permission =
           await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (!permission.granted) {
-          setError("Permissão de galeria negada.");
+          setError(
+            t("record.libraryPermission", "Permissão de galeria negada."),
+          );
           return;
         }
       }
@@ -170,17 +185,19 @@ export function ClientRecordScreen({
         },
       );
       if (upload.status >= 300) {
-        throw new Error("Falha no upload do anexo.");
+        throw new Error(
+          t("record.uploadError", "Falha no upload do anexo."),
+        );
       }
       await load();
-      setNotice("Anexo enviado.");
+      setNotice(t("record.attachmentSent", "Anexo enviado."));
     } catch (err) {
       setError(
         err instanceof ApiError
           ? err.message
           : err instanceof Error
             ? err.message
-            : "Falha ao anexar arquivo.",
+            : t("record.attachError", "Falha ao anexar arquivo."),
       );
     } finally {
       setAttachmentBusy(null);
@@ -195,7 +212,11 @@ export function ClientRecordScreen({
       const data = await getAttachmentUrl(client.id, record.id, attachmentId);
       await Linking.openURL(data.url);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Falha ao abrir anexo.");
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : t("record.openAttachmentError", "Falha ao abrir anexo."),
+      );
     }
   }
 
@@ -209,10 +230,12 @@ export function ClientRecordScreen({
     try {
       await deleteAttachment(client.id, record.id, attachmentId);
       await load();
-      setNotice("Anexo excluído.");
+      setNotice(t("record.attachmentDeleted", "Anexo excluído."));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao excluir anexo.",
+        err instanceof ApiError
+          ? err.message
+          : t("record.deleteAttachmentError", "Falha ao excluir anexo."),
       );
     } finally {
       setAttachmentBusy(null);
@@ -224,16 +247,23 @@ export function ClientRecordScreen({
     attachmentId: string,
     filename: string,
   ) {
-    Alert.alert("Excluir anexo", `Excluir "${filename}"?`, [
-      { text: "Cancelar", style: "cancel" },
-      {
-        text: "Excluir",
-        style: "destructive",
-        onPress: () => {
-          void deleteRecordAttachment(record, attachmentId);
+    Alert.alert(
+      t("record.deleteAttachmentTitle", "Excluir anexo"),
+      interpolate(
+        t("record.deleteAttachmentConfirm", "Excluir \"{filename}\"?"),
+        { filename },
+      ),
+      [
+        { text: t("common.cancel", "Cancelar"), style: "cancel" },
+        {
+          text: t("common.delete", "Excluir"),
+          style: "destructive",
+          onPress: () => {
+            void deleteRecordAttachment(record, attachmentId);
+          },
         },
-      },
-    ]);
+      ],
+    );
   }
 
   const isManager = role === "OWNER" || role === "ADMIN";
@@ -243,18 +273,25 @@ export function ClientRecordScreen({
       <View style={ui.header}>
         <View style={{ flex: 1 }}>
           <Pressable onPress={onBack}>
-            <Text style={{ color: colors.primary, fontSize: 12, fontWeight: "700" }}>
-              ← Clientes
+            <Text style={{ color: colors.primaryText, fontSize: 12, fontWeight: "700" }}>
+              {t("record.backClients", "← Clientes")}
             </Text>
           </Pressable>
           <Text style={ui.title}>{client.full_name}</Text>
           <Text style={ui.subtitle}>
-            {client.phone} · Score {client.score}
-            {client.is_blocked ? " · Bloqueado" : ""}
+            {client.phone} ·{" "}
+            {interpolate(t("clients.score", "Score {score}"), {
+              score: client.score,
+            })}
+            {client.is_blocked
+              ? ` · ${t("clients.blocked", "Bloqueado")}`
+              : ""}
           </Text>
         </View>
         <Pressable style={ui.buttonGhost} onPress={handleConsent}>
-          <Text style={ui.buttonGhostText}>Consentimento LGPD</Text>
+          <Text style={ui.buttonGhostText}>
+            {t("record.lgpdConsent", "Consentimento LGPD")}
+          </Text>
         </Pressable>
       </View>
 
@@ -265,11 +302,15 @@ export function ClientRecordScreen({
         </Text>
       ) : null}
 
-      <Text style={ui.sectionTitle}>Evolução clínica</Text>
+      <Text style={ui.sectionTitle}>
+        {t("record.clinicalEvolution", "Evolução clínica")}
+      </Text>
       {loading ? (
-        <ActivityIndicator color={colors.primary} />
+        <ActivityIndicator color={colors.primaryText} />
       ) : records.length === 0 ? (
-        <Text style={ui.empty}>Nenhuma evolução registrada.</Text>
+        <Text style={ui.empty}>
+          {t("record.empty", "Nenhuma evolução registrada.")}
+        </Text>
       ) : (
         records.map((record) => (
           <View style={ui.card} key={record.id}>
@@ -305,9 +346,9 @@ export function ClientRecordScreen({
                   style={{ flex: 1 }}
                   onPress={() => openAttachment(record, attachment.id)}
                 >
-                  <Text style={{ color: colors.primary, fontSize: 12 }}>
-                    {attachment.filename} · {fileSize(attachment.size_bytes)} ·
-                    abrir
+                  <Text style={{ color: colors.primaryText, fontSize: 12 }}>
+                    {attachment.filename} · {fileSize(attachment.size_bytes)} ·{" "}
+                    {t("record.openAttachment", "abrir")}
                   </Text>
                 </Pressable>
                 {isManager ? (
@@ -322,7 +363,7 @@ export function ClientRecordScreen({
                     }
                   >
                     <Text style={{ color: colors.danger, fontSize: 12 }}>
-                      Excluir
+                      {t("common.delete", "Excluir")}
                     </Text>
                   </Pressable>
                 ) : null}
@@ -336,7 +377,9 @@ export function ClientRecordScreen({
                 onPress={() => handleAttachment(record, "camera")}
               >
                 <Text style={ui.buttonGhostText}>
-                  {attachmentBusy === record.id ? "Enviando…" : "Câmera"}
+                  {attachmentBusy === record.id
+                    ? t("record.uploading", "Enviando…")
+                    : t("record.camera", "Câmera")}
                 </Text>
               </Pressable>
               <Pressable
@@ -344,7 +387,9 @@ export function ClientRecordScreen({
                 disabled={attachmentBusy === record.id}
                 onPress={() => handleAttachment(record, "library")}
               >
-                <Text style={ui.buttonGhostText}>Galeria</Text>
+                <Text style={ui.buttonGhostText}>
+                  {t("record.gallery", "Galeria")}
+                </Text>
               </Pressable>
             </View>
           </View>
@@ -352,23 +397,33 @@ export function ClientRecordScreen({
       )}
 
       <View style={ui.card}>
-        <Text style={ui.sectionTitle}>Nova evolução</Text>
-        <Text style={ui.label}>Título</Text>
+        <Text style={ui.sectionTitle}>
+          {t("record.newEvolution", "Nova evolução")}
+        </Text>
+        <Text style={ui.label}>{t("record.titleLabel", "Título")}</Text>
         <TextInput
           style={ui.input}
           value={title}
           onChangeText={setTitle}
-          placeholder="Ex.: avaliação pós-atendimento"
-          placeholderTextColor="#94a3b8"
+          placeholder={t(
+            "record.titlePlaceholder",
+            "Ex.: avaliação pós-atendimento",
+          )}
+          placeholderTextColor={colors.placeholder}
         />
-        <Text style={ui.label}>Notas clínicas</Text>
+        <Text style={ui.label}>
+          {t("record.notesLabel", "Notas clínicas")}
+        </Text>
         <TextInput
           style={[ui.input, { minHeight: 100, textAlignVertical: "top" }]}
           value={notes}
           onChangeText={setNotes}
           multiline
-          placeholder="Evolução, orientações e intercorrências"
-          placeholderTextColor="#94a3b8"
+          placeholder={t(
+            "record.notesPlaceholder",
+            "Evolução, orientações e intercorrências",
+          )}
+          placeholderTextColor={colors.placeholder}
         />
         <Pressable
           style={[ui.button, saving ? ui.buttonDisabled : null]}
@@ -376,14 +431,18 @@ export function ClientRecordScreen({
           onPress={handleCreateRecord}
         >
           <Text style={ui.buttonText}>
-            {saving ? "Salvando…" : "Registrar evolução"}
+            {saving
+              ? t("record.saving", "Salvando…")
+              : t("record.save", "Registrar evolução")}
           </Text>
         </Pressable>
       </View>
 
       <Text style={ui.subtitle}>
-        Notas cifradas no banco. Fotos usam bucket privado e URLs temporárias de
-        60 segundos.
+        {t(
+          "record.securityNote",
+          "Notas cifradas no banco. Fotos usam bucket privado e URLs temporárias de 60 segundos.",
+        )}
       </Text>
     </ScrollView>
   );

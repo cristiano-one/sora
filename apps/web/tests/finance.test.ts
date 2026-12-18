@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { buildDreRows, sumMoney } from "../lib/finance";
+import {
+  buildDreRows,
+  employmentTypeBadgeKey,
+  employmentTypeLabelKey,
+  isPartnerEmploymentType,
+  sumMoney,
+} from "../lib/finance";
 import type { Dre } from "../lib/api";
 
 const baseDre: Dre = {
@@ -56,5 +62,37 @@ describe("sumMoney", () => {
 
   it("retorna zero para lista vazia", () => {
     expect(sumMoney([])).toBe("0.00");
+  });
+});
+
+describe("employment helpers", () => {
+  it("marca funcionários como folha e parceiros/MEI como repasse", () => {
+    expect(employmentTypeBadgeKey("EMPLOYEE")).toBe(
+      "finance.commissions.badgeEmployee",
+    );
+    expect(employmentTypeBadgeKey("PARTNER")).toBe(
+      "finance.commissions.badgePartner",
+    );
+    expect(employmentTypeBadgeKey("MEI")).toBe(
+      "finance.commissions.badgePartner",
+    );
+  });
+
+  it("identifica vínculos de parceiro/MEI", () => {
+    expect(isPartnerEmploymentType("EMPLOYEE")).toBe(false);
+    expect(isPartnerEmploymentType("PARTNER")).toBe(true);
+    expect(isPartnerEmploymentType("MEI")).toBe(true);
+  });
+
+  it("resolve a chave i18n do vínculo", () => {
+    expect(employmentTypeLabelKey("EMPLOYEE")).toBe(
+      "ops.team.employment.EMPLOYEE",
+    );
+    expect(employmentTypeLabelKey("PARTNER")).toBe(
+      "ops.team.employment.PARTNER",
+    );
+    expect(employmentTypeLabelKey("MEI")).toBe(
+      "ops.team.employment.MEI",
+    );
   });
 });

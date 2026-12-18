@@ -1,4 +1,6 @@
 import type { AiConversation, Me } from "./api";
+import { getActiveLocale, translate, type Locale } from "./i18n";
+import { lightColors, type ThemeColors } from "./theme";
 
 export function canAccessInbox(me: Me): boolean {
   return (
@@ -19,37 +21,74 @@ export function formatPhone(phone: string): string {
   return phone;
 }
 
-export function conversationTitle(conversation: AiConversation): string {
-  return conversation.client_name?.trim() || formatPhone(conversation.phone);
+export function maskPhone(phone: string): string {
+  if (phone.includes("*")) return phone;
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length >= 10) {
+    return `(${digits.slice(0, 2)}) ${digits.slice(2, 3)}****-${digits.slice(-4)}`;
+  }
+  return "(**) ****-****";
 }
 
-export function conversationPreview(conversation: AiConversation): string {
-  return conversation.last_message?.trim() || "Sem mensagens ainda.";
+export function formatPhoneForRole(phone: string, role?: string): string {
+  // Defesa em profundidade: somente OWNER/ADMIN recebem telefone completo.
+  if (role === "OWNER" || role === "ADMIN") return formatPhone(phone);
+  return maskPhone(phone);
+}
+
+export function conversationTitle(
+  conversation: AiConversation,
+  role?: string,
+): string {
+  return (
+    conversation.client_name?.trim() ||
+    formatPhoneForRole(conversation.phone, role)
+  );
+}
+
+export function conversationPreview(
+  conversation: AiConversation,
+  locale: Locale = getActiveLocale(),
+): string {
+  return (
+    conversation.last_message?.trim() ||
+    translate(locale, "inbox.previewEmpty", "Sem mensagens ainda.")
+  );
 }
 
 export function conversationStatusLabel(
   conversation: AiConversation,
+  locale: Locale = getActiveLocale(),
 ): string {
-  if (conversation.needs_approval) return "Aprovação";
-  if (conversation.status === "HUMAN") return "Humano";
-  if (conversation.status === "CLOSED") return "Encerrada";
-  return "SORA IA";
+  if (conversation.needs_approval) {
+    return translate(locale, "inbox.status.approval", "Aprovação");
+  }
+  if (conversation.status === "HUMAN") {
+    return translate(locale, "inbox.status.human", "Humano");
+  }
+  if (conversation.status === "CLOSED") {
+    return translate(locale, "inbox.status.closed", "Encerrada");
+  }
+  return translate(locale, "brand.name", "SORA IA");
 }
 
-export function conversationStatusTone(conversation: AiConversation): {
+export function conversationStatusTone(
+  conversation: AiConversation,
+  palette: ThemeColors = lightColors,
+): {
   background: string;
   color: string;
 } {
   if (conversation.needs_approval) {
-    return { background: "#fffbeb", color: "#b45309" };
+    return { background: palette.warningSoft, color: palette.warning };
   }
   if (conversation.status === "HUMAN") {
-    return { background: "#eef2ff", color: "#4f46e5" };
+    return { background: palette.primarySoft, color: palette.primaryText };
   }
   if (conversation.status === "CLOSED") {
-    return { background: "#f1f5f9", color: "#64748b" };
+    return { background: palette.neutralSoft, color: palette.muted };
   }
-  return { background: "#ecfdf5", color: "#047857" };
+  return { background: palette.successSoft, color: palette.success };
 }
 
 function inboxPriority(conversation: AiConversation): number {

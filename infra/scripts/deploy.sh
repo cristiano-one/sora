@@ -45,6 +45,21 @@ if [ "$AUTO_PULL" = "1" ] && [ -d "$SORA_ROOT/.git" ]; then
     log "AVISO: git pull falhou; seguindo com a versão local."
 fi
 
+# Ao subir a API, sobe também worker/scheduler definidos no compose atualizado.
+case " ${SERVICE_LIST[*]} " in
+  *" api "*)
+    COMPOSE_SERVICES="$(compose config --services)"
+    for extra_service in worker scheduler; do
+      if grep -qx "$extra_service" <<< "$COMPOSE_SERVICES"; then
+        case " ${SERVICE_LIST[*]} " in
+          *" $extra_service "*) ;;
+          *) SERVICE_LIST+=("$extra_service") ;;
+        esac
+      fi
+    done
+    ;;
+esac
+
 # ------------------------------------------------------------------------------
 # Login no GHCR (sem exibir o token)
 # ------------------------------------------------------------------------------

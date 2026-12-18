@@ -5,7 +5,7 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "scheme": "sora",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
@@ -15,7 +15,14 @@
       "package": "app.sora.studio"
     },
     "plugins": [
+      "expo-system-ui",
       "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Permita usar o Face ID para desbloquear sua sessão na Sora Studio."
+        }
+      ],
       [
         "expo-image-picker",
         {

@@ -57,6 +57,9 @@ async def run_all() -> BirthdayRunResult:
                     )
                 except Exception:
                     errors += 1
+                    # Rollback limpa a transação/contexto RLS do tenant
+                    # com erro antes de processar o próximo tenant.
+                    await session.rollback()
                     logger.exception(
                         "falha ao gerar créditos de aniversário tenant=%s",
                         tenant.slug,

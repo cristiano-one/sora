@@ -291,12 +291,24 @@ gateway real; ele usa os lançamentos manuais para validar o fluxo.
 - `GET /api/v1/ai/birthday-credits?year=` e `POST /birthday-credits/run` —
   créditos idempotentes (1x/ano, 30 dias), valor em
   `tenant_settings.birthday_credit_amount`.
-- Worker diário: `uv run python -m app.workers.birthday_credits` percorre todos
-  os tenants ativos. Exemplo de cron:
-
-  ```cron
-  0 8 * * * cd /srv/sora/services/api && uv run python -m app.workers.birthday_credits
-  ```
+- Worker de créditos: `uv run python -m app.workers.birthday_credits` percorre
+  todos os tenants ativos (idempotente por tenant/ano). Também pode rodar uma
+  vez via `python -m app.workers.birthday_credits`.
+- Scheduler (padrão, sem cron externo): `uv run python -m app.workers.scheduler`
+  executa em loop os jobs `birthday_credits` e `automations` com intervalo
+  configurável (`SCHEDULER_INTERVAL_SECONDS`, padrão 300s), locks Redis com TTL
+  e encerramento gracioso por `SIGINT`/`SIGTERM`. Use `--once` para um ciclo
+  único ou `--jobs birthday_credits,automations` para selecionar jobs. Os
+  defaults ficam em `app/core/config.py` e podem ser sobrescritos por variáveis
+  de ambiente.
+- Fila assíncrona: `uv run python -m app.workers.queue` consome listas Redis
+  prefixadas por tenant (`tenant:{tenant_id}:queue:{WORKER_QUEUE_NAME}`), aplica
+  `app.current_tenant_id` (RLS) antes do handler, usa lock por job com TTL e
+  libera em `finally`. Jobs com falha são retentados até `QUEUE_MAX_ATTEMPTS` e
+  depois (ou se inválidos/tenant divergente) movidos para a dead-letter list do
+  tenant. Handlers padrão: `noop`/`ping`, `birthday_credits`,
+  `birthday_credits.run`, `automations` e `automations.run`. Use `--once` para
+  processar um lote e encerrar.
 - Envio WhatsApp: `WHATSAPP_PROVIDER=mock` (padrão) ou `meta` com
   `WHATSAPP_META_TOKEN` + `WHATSAPP_META_PHONE_NUMBER_ID`.
 - Pagamentos: `PaymentProviderPort` em `modules/payments/providers.py`; o mock
@@ -355,7 +367,9 @@ uv run uvicorn app.main:app --reload --port 8000
 - `GET /api/v1/automations/runs` — log de execuções.
 - `POST /api/v1/automations/run` — agenda recuperação e processa mensagens
   vencidas agora.
-- Worker: `uv run python -m app.workers.automations`.
+- Worker: `uv run python -m app.workers.automations` (execução única) ou via
+  scheduler `python -m app.workers.scheduler`, que também roda os créditos de
+  aniversário sem depender de cron externo.
 - Templates usam `{first_name}`, `{client_name}`, `{service}`, `{date}`,
   `{time}` e `{collaborator}`; WhatsApp mock/Meta pelo provider existente.
 

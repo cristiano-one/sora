@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   getMyCommission,
@@ -13,12 +14,8 @@ import {
 import { todayInTenant } from "@/lib/agenda";
 import { formatPrice } from "@/lib/public";
 
-const BASE_LABEL: Record<string, string> = {
-  GROSS: "valor bruto do serviço",
-  NET: "valor líquido (bruto − custo)",
-};
-
 export default function MyCommissionPage() {
+  const { t } = useI18n();
   const today = todayInTenant();
   const [fromDate, setFromDate] = useState(`${today.slice(0, 7)}-01`);
   const [toDate, setToDate] = useState(today);
@@ -39,12 +36,14 @@ export default function MyCommissionPage() {
       setRule(ruleData);
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao carregar comissão.",
+        err instanceof ApiError
+          ? err.message
+          : t("ops.commission.loadError"),
       );
     } finally {
       setLoading(false);
     }
-  }, [fromDate, toDate]);
+  }, [fromDate, t, toDate]);
 
   useEffect(() => {
     void load();
@@ -57,16 +56,16 @@ export default function MyCommissionPage() {
       <div className="page">
         <header className="page-header">
           <div>
-            <h1>Minha comissão</h1>
-            <p>
-              Atendimentos concluídos e comissão apurada no período selecionado.
-            </p>
+            <h1>{t("ops.commission.title")}</h1>
+            <p>{t("ops.commission.subtitle")}</p>
           </div>
         </header>
 
         <section className="panel finance-filter">
           <div className="field">
-            <label htmlFor="commission-from">De</label>
+            <label htmlFor="commission-from">
+              {t("ops.commission.from")}
+            </label>
             <input
               id="commission-from"
               type="date"
@@ -75,7 +74,7 @@ export default function MyCommissionPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="commission-to">Até</label>
+            <label htmlFor="commission-to">{t("ops.commission.to")}</label>
             <input
               id="commission-to"
               type="date"
@@ -84,7 +83,7 @@ export default function MyCommissionPage() {
             />
           </div>
           <button className="button" type="button" onClick={() => load()}>
-            Atualizar
+            {t("ops.commission.refresh")}
           </button>
         </section>
 
@@ -93,63 +92,79 @@ export default function MyCommissionPage() {
         {rule ? (
           <section className="stats">
             <article className="stat">
-              <div className="stat-label">Regra</div>
+              <div className="stat-label">{t("ops.commission.rule")}</div>
               <div className="stat-value">
                 {rule.commission_percentage
                   ? `${rule.commission_percentage}%`
                   : "—"}
               </div>
               <div className="stat-note">
-                Base: {BASE_LABEL[rule.commission_base]}
+                {t("ops.commission.baseLine", {
+                  base: t(
+                    `ops.commission.base.${rule.commission_base}`,
+                    undefined,
+                    rule.commission_base,
+                  ),
+                })}
               </div>
             </article>
             <article className="stat">
-              <div className="stat-label">Agenda / Vendas</div>
+              <div className="stat-label">
+                {t("ops.commission.scheduleSales")}
+              </div>
               <div className="stat-value">
                 {item?.completed_appointments ?? 0} /{" "}
                 {item?.completed_sales ?? 0}
               </div>
-              <div className="stat-note">Concluídos no período</div>
+              <div className="stat-note">
+                {t("ops.commission.completedInPeriod")}
+              </div>
             </article>
             <article className="stat">
-              <div className="stat-label">Receita atendida</div>
+              <div className="stat-label">
+                {t("ops.commission.servedRevenue")}
+              </div>
               <div className="stat-value">
                 {formatPrice(item?.gross_revenue ?? "0.00")}
               </div>
-              <div className="stat-note">Valor bruto de serviços e produtos</div>
+              <div className="stat-note">
+                {t("ops.commission.servedRevenueNote")}
+              </div>
             </article>
             <article className="stat">
-              <div className="stat-label">Comissão</div>
+              <div className="stat-label">
+                {t("ops.commission.commission")}
+              </div>
               <div className="stat-value">
                 {formatPrice(summary?.total ?? "0.00")}
               </div>
-              <div className="stat-note">Comissão apurada no período</div>
+              <div className="stat-note">
+                {t("ops.commission.commissionNote")}
+              </div>
             </article>
           </section>
         ) : null}
 
         <section className="panel section-gap">
           <div className="panel-title">
-            <h2>Detalhamento</h2>
+            <h2>{t("ops.commission.detailsTitle")}</h2>
             <span className="muted-small">
               {fromDate} → {toDate}
             </span>
           </div>
           {loading ? (
-            <p className="table-empty">Carregando…</p>
+            <p className="table-empty">{t("common.loading")}</p>
           ) : !item ? (
-            <p className="table-empty">
-              Nenhuma comissão apurada no período.
-            </p>
+            <p className="table-empty">{t("ops.commission.empty")}</p>
           ) : (
             <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Profissional</th>
-                    <th>Agenda / Vendas</th>
-                    <th>Receita bruta</th>
-                    <th>Comissão</th>
+                    <th>{t("ops.commission.colProfessional")}</th>
+                    <th>{t("ops.commission.colScheduleSales")}</th>
+                    <th>{t("ops.commission.colGrossRevenue")}</th>
+                    <th>{t("ops.commission.colCommission")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -174,8 +189,7 @@ export default function MyCommissionPage() {
         </section>
 
         <p className="muted-small section-gap">
-          A comissão considera apenas atendimentos com status concluído e é
-          calculada pelo backend com base na regra cadastrada pela gestão.
+          {t("ops.commission.footnote")}
         </p>
       </div>
     </AppShell>

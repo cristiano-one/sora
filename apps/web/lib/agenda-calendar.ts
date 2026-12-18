@@ -1,4 +1,5 @@
 import { isoToTenantDate, shiftDate } from "./agenda";
+import { getActiveLocale } from "./i18n";
 
 export type MonthCell = {
   date: string;
@@ -18,7 +19,7 @@ export function shiftMonth(month: string, delta: number): string {
 }
 
 export function monthLabel(month: string): string {
-  return new Intl.DateTimeFormat("pt-BR", {
+  return new Intl.DateTimeFormat(getActiveLocale(), {
     month: "long",
     year: "numeric",
     timeZone: "UTC",

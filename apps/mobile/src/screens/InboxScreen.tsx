@@ -33,6 +33,7 @@ import {
   conversationStatusLabel,
   conversationStatusTone,
   conversationTitle,
+  formatPhoneForRole,
   sortConversations,
 } from "../inbox";
 import {
@@ -41,8 +42,8 @@ import {
   TENANT_TIME_ZONE,
   todayInTenant,
 } from "../format";
-import { colors } from "../theme";
-import { ui } from "../ui";
+import { useI18n } from "../I18nProvider";
+import { useTheme } from "../ThemeProvider";
 
 function lastMessageLabel(iso: string): string {
   const day = new Intl.DateTimeFormat("en-CA", {
@@ -64,6 +65,7 @@ function SummaryCard({
   value: number;
   note: string;
 }) {
+  const { colors, ui } = useTheme();
   return (
     <View style={[ui.card, { flex: 1, minWidth: "45%", marginBottom: 0 }]}>
       <Text style={{ color: colors.muted, fontSize: 9, fontWeight: "700" }}>
@@ -93,6 +95,7 @@ function MessageBubble({
   content: string;
   createdAt: string;
 }) {
+  const { colors } = useTheme();
   const outbound = direction === "OUTBOUND";
   return (
     <View
@@ -105,7 +108,7 @@ function MessageBubble({
       <View
         style={{
           backgroundColor: outbound ? colors.primarySoft : colors.surface,
-          borderColor: outbound ? "#c7d2fe" : colors.border,
+          borderColor: outbound ? colors.primaryBorder : colors.border,
           borderWidth: 1,
           borderRadius: 14,
           paddingHorizontal: 12,
@@ -137,6 +140,8 @@ function MessageBubble({
 }
 
 export function InboxScreen({ me }: { me: Me }) {
+  const { colors, ui } = useTheme();
+  const { t, locale } = useI18n();
   const today = todayInTenant();
   const [summary, setSummary] = useState<AiSummary | null>(null);
   const [conversations, setConversations] = useState<AiConversation[]>([]);
@@ -170,14 +175,14 @@ export function InboxScreen({ me }: { me: Me }) {
         setError(
           err instanceof ApiError
             ? err.message
-            : "Falha ao carregar o atendimento.",
+            : t("inbox.loadError", "Falha ao carregar o atendimento."),
         );
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [today],
+    [t, today],
   );
 
   useEffect(() => {
@@ -214,7 +219,7 @@ export function InboxScreen({ me }: { me: Me }) {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Falha ao abrir a conversa.",
+          : t("inbox.openError", "Falha ao abrir a conversa."),
       );
     } finally {
       setDetailLoading(false);
@@ -235,7 +240,7 @@ export function InboxScreen({ me }: { me: Me }) {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Falha ao assumir a conversa.",
+          : t("inbox.takeoverError", "Falha ao assumir a conversa."),
       );
     } finally {
       setBusy(false);
@@ -252,7 +257,7 @@ export function InboxScreen({ me }: { me: Me }) {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Falha ao aprovar a exceção.",
+          : t("inbox.approveError", "Falha ao aprovar a exceção."),
       );
     } finally {
       setBusy(false);
@@ -269,7 +274,7 @@ export function InboxScreen({ me }: { me: Me }) {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Falha ao encerrar a conversa.",
+          : t("inbox.closeError", "Falha ao encerrar a conversa."),
       );
     } finally {
       setBusy(false);
@@ -288,7 +293,7 @@ export function InboxScreen({ me }: { me: Me }) {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Falha ao enviar a mensagem.",
+          : t("inbox.sendError", "Falha ao enviar a mensagem."),
       );
     } finally {
       setBusy(false);
@@ -297,12 +302,15 @@ export function InboxScreen({ me }: { me: Me }) {
 
   function confirmClose() {
     Alert.alert(
-      "Encerrar conversa",
-      "A SORA IA não continuará respondendo até o cliente voltar a falar.",
+      t("inbox.closeTitle", "Encerrar conversa"),
+      t(
+        "inbox.closeConfirm",
+        "A SORA IA não continuará respondendo até o cliente voltar a falar.",
+      ),
       [
-        { text: "Cancelar", style: "cancel" },
+        { text: t("common.cancel", "Cancelar"), style: "cancel" },
         {
-          text: "Encerrar",
+          text: t("inbox.close", "Encerrar"),
           style: "destructive",
           onPress: () => void handleClose(),
         },
@@ -313,16 +321,16 @@ export function InboxScreen({ me }: { me: Me }) {
   if (detailLoading) {
     return (
       <View style={[ui.screen, { padding: 18 }]}>
-        <ActivityIndicator color={colors.primary} />
+        <ActivityIndicator color={colors.primaryText} />
         <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8 }}>
-          Abrindo conversa…
+          {t("inbox.opening", "Abrindo conversa…")}
         </Text>
       </View>
     );
   }
 
   if (selected) {
-    const tone = conversationStatusTone(selected);
+    const tone = conversationStatusTone(selected, colors);
     return (
       <KeyboardAvoidingView
         style={ui.screen}
@@ -337,15 +345,19 @@ export function InboxScreen({ me }: { me: Me }) {
             }}
             style={{ marginBottom: 12 }}
           >
-            <Text style={{ color: colors.primary, fontSize: 13, fontWeight: "700" }}>
-              ← Voltar ao atendimento
+            <Text style={{ color: colors.primaryText, fontSize: 13, fontWeight: "700" }}>
+              {t("inbox.back", "← Voltar ao atendimento")}
             </Text>
           </Pressable>
 
           <View style={ui.header}>
             <View style={{ flex: 1 }}>
-              <Text style={ui.title}>{conversationTitle(selected)}</Text>
-              <Text style={ui.subtitle}>{selected.phone}</Text>
+              <Text style={ui.title}>
+                {conversationTitle(selected, me.role)}
+              </Text>
+              <Text style={ui.subtitle}>
+                {formatPhoneForRole(selected.phone, me.role)}
+              </Text>
             </View>
             <Text
               style={{
@@ -358,7 +370,7 @@ export function InboxScreen({ me }: { me: Me }) {
                 fontWeight: "700",
               }}
             >
-              {conversationStatusLabel(selected)}
+              {conversationStatusLabel(selected, locale)}
             </Text>
           </View>
 
@@ -367,8 +379,8 @@ export function InboxScreen({ me }: { me: Me }) {
           {selected.needs_approval ? (
             <View
               style={{
-                backgroundColor: "#fffbeb",
-                borderColor: "#fde68a",
+                backgroundColor: colors.warningSoft,
+                borderColor: colors.warningBorder,
                 borderWidth: 1,
                 borderRadius: 12,
                 padding: 12,
@@ -376,10 +388,11 @@ export function InboxScreen({ me }: { me: Me }) {
               }}
             >
               <Text style={{ color: colors.warning, fontSize: 11, fontWeight: "700" }}>
-                APROVAÇÃO PENDENTE
+                {t("inbox.approvalPending", "APROVAÇÃO PENDENTE")}
               </Text>
-              <Text style={{ color: "#92400e", fontSize: 12, marginTop: 4 }}>
-                {selected.approval_note ?? "Cliente pediu uma exceção."}
+              <Text style={{ color: colors.warningText, fontSize: 12, marginTop: 4 }}>
+                {selected.approval_note ??
+                  t("inbox.approvalFallback", "Cliente pediu uma exceção.")}
               </Text>
             </View>
           ) : null}
@@ -392,7 +405,9 @@ export function InboxScreen({ me }: { me: Me }) {
                 style={[ui.button, { flexGrow: 1 }, busy ? ui.buttonDisabled : null]}
               >
                 <Text style={ui.buttonText}>
-                  {busy ? "Aguarde…" : "Assumir conversa"}
+                  {busy
+                    ? t("common.wait", "Aguarde…")
+                    : t("inbox.takeover", "Assumir conversa")}
                 </Text>
               </Pressable>
             ) : null}
@@ -402,7 +417,9 @@ export function InboxScreen({ me }: { me: Me }) {
                 disabled={busy}
                 style={[ui.button, { flexGrow: 1 }, busy ? ui.buttonDisabled : null]}
               >
-                <Text style={ui.buttonText}>Aprovar exceção</Text>
+                <Text style={ui.buttonText}>
+                  {t("inbox.approve", "Aprovar exceção")}
+                </Text>
               </Pressable>
             ) : null}
             {selected.status !== "CLOSED" ? (
@@ -411,7 +428,9 @@ export function InboxScreen({ me }: { me: Me }) {
                 disabled={busy}
                 style={[ui.buttonGhost, { flexGrow: 1 }]}
               >
-                <Text style={ui.buttonGhostText}>Encerrar</Text>
+                <Text style={ui.buttonGhostText}>
+                  {t("inbox.close", "Encerrar")}
+                </Text>
               </Pressable>
             ) : null}
           </View>
@@ -427,14 +446,20 @@ export function InboxScreen({ me }: { me: Me }) {
 
           {selected.status === "HUMAN" ? (
             <View style={{ marginTop: 14 }}>
-              <Text style={ui.label}>Responder pelo WhatsApp</Text>
+              <Text style={ui.label}>
+                {t("inbox.replyLabel", "Responder pelo WhatsApp")}
+              </Text>
               <TextInput
                 style={[ui.input, { minHeight: 84, textAlignVertical: "top" }]}
                 value={reply}
                 onChangeText={setReply}
                 multiline
                 maxLength={2000}
-                placeholder="Digite a resposta para o cliente…"
+                placeholder={t(
+                  "inbox.replyPlaceholder",
+                  "Digite a resposta para o cliente…",
+                )}
+                placeholderTextColor={colors.placeholder}
               />
               <Pressable
                 onPress={handleSend}
@@ -445,15 +470,23 @@ export function InboxScreen({ me }: { me: Me }) {
                 ]}
               >
                 <Text style={ui.buttonText}>
-                  {busy ? "Enviando…" : "Enviar resposta"}
+                  {busy
+                    ? t("inbox.sending", "Enviando…")
+                    : t("inbox.sendReply", "Enviar resposta")}
                 </Text>
               </Pressable>
             </View>
           ) : (
             <Text style={[ui.empty, { marginTop: 14 }]}>
               {selected.status === "CLOSED"
-                ? "Conversa encerrada. O cliente pode iniciar um novo atendimento."
-                : "Assuma a conversa para responder manualmente."}
+                ? t(
+                    "inbox.closedNote",
+                    "Conversa encerrada. O cliente pode iniciar um novo atendimento.",
+                  )
+                : t(
+                    "inbox.takeoverNote",
+                    "Assuma a conversa para responder manualmente.",
+                  )}
             </Text>
           )}
         </ScrollView>
@@ -469,15 +502,18 @@ export function InboxScreen({ me }: { me: Me }) {
         <RefreshControl
           refreshing={refreshing}
           onRefresh={() => load(true)}
-          tintColor={colors.primary}
+          tintColor={colors.primaryText}
         />
       }
     >
       <View style={ui.header}>
         <View style={{ flex: 1 }}>
-          <Text style={ui.title}>Atendimento</Text>
+          <Text style={ui.title}>{t("inbox.title", "Atendimento")}</Text>
           <Text style={ui.subtitle}>
-            Inbox da secretária, aprovações e clientes na recepção.
+            {t(
+              "inbox.subtitle",
+              "Inbox da secretária, aprovações e clientes na recepção.",
+            )}
           </Text>
         </View>
         <View
@@ -488,10 +524,10 @@ export function InboxScreen({ me }: { me: Me }) {
             paddingVertical: 5,
           }}
         >
-          <Text style={{ color: colors.primary, fontSize: 10, fontWeight: "700" }}>
+          <Text style={{ color: colors.primaryText, fontSize: 10, fontWeight: "700" }}>
             {me.role === "OWNER" || me.role === "ADMIN"
-              ? "Visão total"
-              : "Recepção"}
+              ? t("inbox.fullView", "Visão total")
+              : t("inbox.reception", "Recepção")}
           </Text>
         </View>
       </View>
@@ -499,36 +535,41 @@ export function InboxScreen({ me }: { me: Me }) {
       {error ? <Text style={ui.error}>{error}</Text> : null}
 
       {loading ? (
-        <ActivityIndicator color={colors.primary} style={{ marginVertical: 24 }} />
+        <ActivityIndicator color={colors.primaryText} style={{ marginVertical: 24 }} />
       ) : (
         <>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
             <SummaryCard
-              label="ABERTAS"
+              label={t("inbox.summaryOpen", "ABERTAS")}
               value={summary?.open_conversations ?? 0}
-              note="SORA IA"
+              note={t("brand.name", "SORA IA")}
             />
             <SummaryCard
-              label="HUMANO"
+              label={t("inbox.summaryHuman", "HUMANO")}
               value={summary?.human_conversations ?? 0}
-              note="em atendimento"
+              note={t("inbox.summaryHumanNote", "em atendimento")}
             />
             <SummaryCard
-              label="APROVAÇÕES"
+              label={t("inbox.summaryApprovals", "APROVAÇÕES")}
               value={summary?.approvals_pending ?? 0}
-              note="pendentes"
+              note={t("inbox.summaryApprovalsNote", "pendentes")}
             />
             <SummaryCard
-              label="MENSAGENS"
+              label={t("inbox.summaryMessages", "MENSAGENS")}
               value={summary?.messages_today ?? 0}
-              note="hoje"
+              note={t("inbox.summaryMessagesNote", "hoje")}
             />
           </View>
 
-          <Text style={ui.sectionTitle}>Na recepção</Text>
+          <Text style={ui.sectionTitle}>
+            {t("inbox.waitingRoom", "Na recepção")}
+          </Text>
           {checkins.length === 0 ? (
             <Text style={[ui.empty, { marginBottom: 16 }]}>
-              Nenhum cliente aguardando check-in.
+              {t(
+                "inbox.noCheckins",
+                "Nenhum cliente aguardando check-in.",
+              )}
             </Text>
           ) : (
             checkins.map((checkin) => (
@@ -540,7 +581,7 @@ export function InboxScreen({ me }: { me: Me }) {
                   style={{
                     width: 46,
                     borderRadius: 12,
-                    backgroundColor: "#ecfdf5",
+                    backgroundColor: colors.successSoft,
                     alignItems: "center",
                     justifyContent: "center",
                     paddingVertical: 8,
@@ -558,22 +599,26 @@ export function InboxScreen({ me }: { me: Me }) {
                     {checkin.service_name} · {checkin.collaborator_name}
                   </Text>
                   <Text style={{ color: colors.success, fontSize: 10, marginTop: 3, fontWeight: "700" }}>
-                    Check-in confirmado
+                    {t("inbox.checkInConfirmed", "Check-in confirmado")}
                   </Text>
                 </View>
               </View>
             ))
           )}
 
-          <Text style={ui.sectionTitle}>Conversas</Text>
+          <Text style={ui.sectionTitle}>
+            {t("inbox.conversationsTitle", "Conversas")}
+          </Text>
           {sortedConversations.length === 0 ? (
             <Text style={ui.empty}>
-              Nenhuma conversa ainda. Quando um cliente chamar no WhatsApp, ela
-              aparece aqui.
+              {t(
+                "inbox.empty",
+                "Nenhuma conversa ainda. Quando um cliente chamar no WhatsApp, ela aparece aqui.",
+              )}
             </Text>
           ) : (
             sortedConversations.map((conversation) => {
-              const tone = conversationStatusTone(conversation);
+              const tone = conversationStatusTone(conversation, colors);
               return (
                 <Pressable
                   key={conversation.id}
@@ -583,10 +628,10 @@ export function InboxScreen({ me }: { me: Me }) {
                   <View style={ui.spaceBetween}>
                     <View style={{ flex: 1 }}>
                       <Text style={{ color: colors.text, fontSize: 14, fontWeight: "700" }}>
-                        {conversationTitle(conversation)}
+                        {conversationTitle(conversation, me.role)}
                       </Text>
                       <Text style={{ color: colors.muted, fontSize: 10, marginTop: 2 }}>
-                        {conversation.phone}
+                        {formatPhoneForRole(conversation.phone, me.role)}
                       </Text>
                     </View>
                     <View style={{ alignItems: "flex-end", gap: 4 }}>
@@ -601,7 +646,7 @@ export function InboxScreen({ me }: { me: Me }) {
                           fontWeight: "700",
                         }}
                       >
-                        {conversationStatusLabel(conversation)}
+                        {conversationStatusLabel(conversation, locale)}
                       </Text>
                       <Text style={{ color: colors.muted, fontSize: 9 }}>
                         {lastMessageLabel(conversation.last_message_at)}
@@ -612,7 +657,7 @@ export function InboxScreen({ me }: { me: Me }) {
                     numberOfLines={2}
                     style={{ color: colors.muted, fontSize: 12, marginTop: 8, lineHeight: 17 }}
                   >
-                    {conversationPreview(conversation)}
+                    {conversationPreview(conversation, locale)}
                   </Text>
                 </Pressable>
               );

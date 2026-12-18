@@ -355,6 +355,48 @@ async def test_cross_tenant_client_returns_404(
     assert patch_response.status_code == 404
 
 
+async def test_client_automation_preferences_cross_tenant_and_audit(
+    auth_client,
+    tenant_users,
+    auth_user,
+    database_urls,
+) -> None:
+    owner_token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
+    client = await _create_client(auth_client, owner_token, uuid4().hex[:8])
+    assert client["whatsapp_opt_in"] is True
+    assert client["automation_paused"] is False
+
+    other_token = await _login(auth_client, auth_user)
+    cross = await auth_client.patch(
+        f"{CLIENTS}/{client['id']}",
+        headers=_auth(other_token),
+        json={"whatsapp_opt_in": False},
+    )
+    assert cross.status_code == 404
+
+    updated = await auth_client.patch(
+        f"{CLIENTS}/{client['id']}",
+        headers=_auth(owner_token),
+        json={"whatsapp_opt_in": False, "automation_paused": True},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["whatsapp_opt_in"] is False
+    assert updated.json()["automation_paused"] is True
+
+    actions = await _audit_actions(database_urls, tenant_users.tenant_id)
+    assert "client.update" in actions
+    assert "client.contact_preferences" in actions
+
+    null_preferences = await auth_client.patch(
+        f"{CLIENTS}/{client['id']}",
+        headers=_auth(owner_token),
+        json={"whatsapp_opt_in": None, "automation_paused": None},
+    )
+    assert null_preferences.status_code == 200, null_preferences.text
+    assert null_preferences.json()["whatsapp_opt_in"] is False
+    assert null_preferences.json()["automation_paused"] is True
+
+
 async def test_admin_can_block_client(auth_client, tenant_users) -> None:
     owner_token = await _login(auth_client, tenant_users.users[UserRole.OWNER])
     client = await _create_client(auth_client, owner_token, uuid4().hex[:8])

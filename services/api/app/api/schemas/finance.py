@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.models import (
     AccountType,
+    EmploymentType,
     FinancialCategory,
     FinancialEntryStatus,
     FinancialEntryType,
@@ -51,6 +52,18 @@ class FinancialAccountResponse(BaseModel):
     name: str
     type: AccountType
     initial_balance: Decimal
+    is_active: bool
+
+
+class FinancialAccountOptionResponse(BaseModel):
+    """Opção mínima de conta/caixa para seleção em lançamentos.
+
+    Não expõe saldo inicial nem saldo consolidado (Zero-Leak para ADMIN).
+    """
+
+    id: UUID
+    name: str
+    type: AccountType
     is_active: bool
 
 
@@ -140,6 +153,7 @@ class CommissionItemResponse(BaseModel):
 
     collaborator_id: UUID
     collaborator_name: str
+    employment_type: EmploymentType
     completed_appointments: int
     completed_sales: int = 0
     gross_revenue: Decimal

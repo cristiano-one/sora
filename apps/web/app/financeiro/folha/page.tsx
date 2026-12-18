@@ -1,8 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   createPayroll,
@@ -22,14 +29,24 @@ import { formatDateOnly, todayInTenant } from "@/lib/agenda";
 import { sumMoney } from "@/lib/finance";
 import { formatPrice } from "@/lib/public";
 
-const KIND_LABEL: Record<PayrollKind, string> = {
-  SALARY: "Salário",
-  ADVANCE: "Adiantamento",
-  PRO_LABORE: "Pró-labore",
-  COMMISSION_PAYOUT: "Repasse de comissão",
+const KIND_LABEL_KEY: Record<PayrollKind, string> = {
+  SALARY: "finance.payroll.kind.SALARY",
+  ADVANCE: "finance.payroll.kind.ADVANCE",
+  PRO_LABORE: "finance.payroll.kind.PRO_LABORE",
+  COMMISSION_PAYOUT: "finance.payroll.kind.COMMISSION_PAYOUT",
+  PARTNER_PAYOUT: "finance.payroll.kind.PARTNER_PAYOUT",
 };
 
+const PAYROLL_KIND_OPTIONS: PayrollKind[] = [
+  "SALARY",
+  "ADVANCE",
+  "PRO_LABORE",
+  "COMMISSION_PAYOUT",
+];
+
 export default function PayrollPage() {
+  const { t } = useI18n();
+  const tRef = useRef(t);
   const today = todayInTenant();
   const [fromDate, setFromDate] = useState(`${today.slice(0, 7)}-01`);
   const [toDate, setToDate] = useState(today);
@@ -52,14 +69,20 @@ export default function PayrollPage() {
   const [cashDate, setCashDate] = useState(today);
   const [accountId, setAccountId] = useState("");
 
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      setEntries(await getPayroll(fromDate, toDate));
+      setEntries(await getPayroll(fromDate, toDate, "PAYROLL"));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao carregar folha.",
+        err instanceof ApiError
+          ? err.message
+          : tRef.current("finance.payroll.loadError"),
       );
     } finally {
       setLoading(false);
@@ -72,7 +95,7 @@ export default function PayrollPage() {
       getMe(),
       getUsers(),
       getFinancialAccounts(),
-      getPayroll(fromDate, toDate),
+      getPayroll(fromDate, toDate, "PAYROLL"),
     ])
       .then(([user, userData, accountData, payrollData]) => {
         if (!active) return;
@@ -85,7 +108,9 @@ export default function PayrollPage() {
       .catch((err) => {
         if (active) {
           setError(
-            err instanceof ApiError ? err.message : "Falha ao carregar folha.",
+            err instanceof ApiError
+              ? err.message
+              : tRef.current("finance.payroll.loadError"),
           );
         }
       })
@@ -127,16 +152,16 @@ export default function PayrollPage() {
     setError(null);
     setNotice(null);
     if (!editing && !userId) {
-      setError("Selecione o profissional.");
+      setError(t("finance.payroll.selectProfessionalError"));
       return;
     }
     if (status === "PAID" && (!editing || editing.status === "PENDING")) {
       if (!cashDate) {
-        setError("Informe a data de pagamento.");
+        setError(t("finance.payroll.paymentDateError"));
         return;
       }
       if (!accountId) {
-        setError("Selecione a conta de saída.");
+        setError(t("finance.payroll.accountError"));
         return;
       }
     }
@@ -166,10 +191,12 @@ export default function PayrollPage() {
       }
       resetForm();
       await load();
-      setNotice("Verba de folha salva.");
+      setNotice(t("finance.payroll.savedNotice"));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao salvar verba.",
+        err instanceof ApiError
+          ? err.message
+          : t("finance.payroll.saveError"),
       );
     } finally {
       setSaving(false);
@@ -177,7 +204,15 @@ export default function PayrollPage() {
   }
 
   async function handleDelete(entry: PayrollEntry) {
-    if (!window.confirm(`Excluir "${entry.description}" da folha?`)) return;
+    if (
+      !window.confirm(
+        t("finance.payroll.confirmDelete", {
+          description: entry.description,
+        }),
+      )
+    ) {
+      return;
+    }
     setError(null);
     try {
       await deletePayroll(entry.id);
@@ -185,7 +220,9 @@ export default function PayrollPage() {
       await load();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao excluir verba.",
+        err instanceof ApiError
+          ? err.message
+          : t("finance.payroll.deleteError"),
       );
     }
   }
@@ -205,17 +242,16 @@ export default function PayrollPage() {
       <div className="page">
         <header className="page-header">
           <div>
-            <h1>Folha &amp; pró-labore</h1>
-            <p>
-              Salários, adiantamentos, pró-labore e repasses de comissão,
-              integrados ao caixa quando pagos.
-            </p>
+            <h1>{t("finance.payroll.title")}</h1>
+            <p>{t("finance.payroll.subtitle")}</p>
           </div>
         </header>
 
         <section className="panel finance-filter">
           <div className="field">
-            <label htmlFor="payroll-from">De</label>
+            <label htmlFor="payroll-from">
+              {t("finance.payroll.from")}
+            </label>
             <input
               id="payroll-from"
               type="date"
@@ -224,7 +260,9 @@ export default function PayrollPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="payroll-to">Até</label>
+            <label htmlFor="payroll-to">
+              {t("finance.payroll.to")}
+            </label>
             <input
               id="payroll-to"
               type="date"
@@ -233,43 +271,51 @@ export default function PayrollPage() {
             />
           </div>
           <button className="button" type="button" onClick={() => load()}>
-            Atualizar
+            {t("finance.payroll.refresh")}
           </button>
           <span className="pill pill-active">
-            Pago: {formatPrice(paidTotal)}
+            {t("finance.payroll.paidPill", {
+              amount: formatPrice(paidTotal) ?? "",
+            })}
           </span>
-          <span className="pill">Pendente: {formatPrice(pendingTotal)}</span>
+          <span className="pill">
+            {t("finance.payroll.pendingPill", {
+              amount: formatPrice(pendingTotal) ?? "",
+            })}
+          </span>
         </section>
 
         {error ? <p className="error">{error}</p> : null}
         {notice ? <p className="public-notice">{notice}</p> : null}
 
         {me && !isOwner ? (
-          <p className="error">Acesso exclusivo do dono/gestor.</p>
+          <p className="error">{t("finance.payroll.restricted")}</p>
         ) : (
           <div className="admin-grid">
             <section className="panel">
               <div className="panel-title">
-                <h2>Verbas do período</h2>
+                <h2>{t("finance.payroll.entriesTitle")}</h2>
                 <span className="muted-small">{entries.length}</span>
               </div>
               {loading ? (
-                <p className="table-empty">Carregando…</p>
+                <p className="table-empty">
+                  {t("finance.payroll.loading")}
+                </p>
               ) : entries.length === 0 ? (
                 <p className="table-empty">
-                  Nenhuma verba lançada neste período.
+                  {t("finance.payroll.empty")}
                 </p>
               ) : (
                 <div className="table-wrap">
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th>Profissional</th>
-                        <th>Tipo</th>
-                        <th>Descrição</th>
-                        <th>Competência</th>
-                        <th>Valor</th>
-                        <th>Status</th>
+                        <th>{t("finance.payroll.colProfessional")}</th>
+                        <th>{t("finance.payroll.colKind")}</th>
+                        <th>{t("finance.payroll.colDescription")}</th>
+                        <th>{t("finance.payroll.colCompetence")}</th>
+                        <th>{t("finance.payroll.colAmount")}</th>
+                        <th>{t("finance.payroll.colStatus")}</th>
                         <th />
                       </tr>
                     </thead>
@@ -279,7 +325,7 @@ export default function PayrollPage() {
                           <td>
                             <strong>{entry.user_name}</strong>
                           </td>
-                          <td>{KIND_LABEL[entry.kind]}</td>
+                          <td>{t(KIND_LABEL_KEY[entry.kind])}</td>
                           <td>{entry.description}</td>
                           <td>{formatDateOnly(entry.competence_date)}</td>
                           <td className="price-cell">
@@ -293,7 +339,9 @@ export default function PayrollPage() {
                                   : "pill-blocked"
                               }`}
                             >
-                              {entry.status === "PAID" ? "Pago" : "Pendente"}
+                              {entry.status === "PAID"
+                                ? t("finance.payroll.statusPaid")
+                                : t("finance.payroll.statusPending")}
                             </span>
                             {entry.status === "PAID" && entry.cash_date ? (
                               <div className="muted-small">
@@ -308,14 +356,14 @@ export default function PayrollPage() {
                                 type="button"
                                 onClick={() => startEdit(entry)}
                               >
-                                Editar
+                                {t("finance.payroll.edit")}
                               </button>
                               <button
                                 className="button button-ghost button-small button-danger"
                                 type="button"
                                 onClick={() => handleDelete(entry)}
                               >
-                                Excluir
+                                {t("finance.payroll.delete")}
                               </button>
                             </div>
                           </td>
@@ -329,20 +377,26 @@ export default function PayrollPage() {
 
             <section className="panel">
               <div className="panel-title">
-                <h2>{editing ? "Editar verba" : "Nova verba"}</h2>
+                <h2>
+                  {editing
+                    ? t("finance.payroll.editTitle")
+                    : t("finance.payroll.newTitle")}
+                </h2>
                 {editing ? (
                   <button
                     className="button button-ghost button-small"
                     type="button"
                     onClick={resetForm}
                   >
-                    Cancelar edição
+                    {t("finance.payroll.cancelEdit")}
                   </button>
                 ) : null}
               </div>
               <form onSubmit={handleSave}>
                 <div className="field">
-                  <label htmlFor="payroll-user">Profissional</label>
+                  <label htmlFor="payroll-user">
+                    {t("finance.payroll.professional")}
+                  </label>
                   <select
                     id="payroll-user"
                     value={userId}
@@ -350,16 +404,21 @@ export default function PayrollPage() {
                     disabled={Boolean(editing)}
                     required={!editing}
                   >
-                    <option value="">Selecione…</option>
+                    <option value="">
+                      {t("finance.payroll.select")}
+                    </option>
                     {users.map((user) => (
                       <option key={user.id} value={user.id}>
-                        {user.full_name} · {user.role}
+                        {user.full_name} ·{" "}
+                        {t(`role.${user.role}`, undefined, user.role)}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div className="field">
-                  <label htmlFor="payroll-kind">Tipo</label>
+                  <label htmlFor="payroll-kind">
+                    {t("finance.payroll.kindField")}
+                  </label>
                   <select
                     id="payroll-kind"
                     value={kind}
@@ -367,15 +426,17 @@ export default function PayrollPage() {
                       setKind(event.target.value as PayrollKind)
                     }
                   >
-                    {Object.entries(KIND_LABEL).map(([value, label]) => (
+                    {PAYROLL_KIND_OPTIONS.map((value) => (
                       <option key={value} value={value}>
-                        {label}
+                        {t(KIND_LABEL_KEY[value])}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div className="field">
-                  <label htmlFor="payroll-description">Descrição</label>
+                  <label htmlFor="payroll-description">
+                    {t("finance.payroll.description")}
+                  </label>
                   <input
                     id="payroll-description"
                     value={description}
@@ -386,7 +447,9 @@ export default function PayrollPage() {
                 </div>
                 <div className="form-grid">
                   <div className="field">
-                    <label htmlFor="payroll-amount">Valor (R$)</label>
+                    <label htmlFor="payroll-amount">
+                      {t("finance.payroll.amount")}
+                    </label>
                     <input
                       id="payroll-amount"
                       inputMode="decimal"
@@ -396,7 +459,9 @@ export default function PayrollPage() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="payroll-competence">Competência</label>
+                    <label htmlFor="payroll-competence">
+                      {t("finance.payroll.competence")}
+                    </label>
                     <input
                       id="payroll-competence"
                       type="date"
@@ -407,7 +472,9 @@ export default function PayrollPage() {
                   </div>
                 </div>
                 <div className="field">
-                  <label htmlFor="payroll-status">Status</label>
+                  <label htmlFor="payroll-status">
+                    {t("finance.payroll.status")}
+                  </label>
                   <select
                     id="payroll-status"
                     value={status}
@@ -415,14 +482,20 @@ export default function PayrollPage() {
                       setStatus(event.target.value as "PENDING" | "PAID")
                     }
                   >
-                    <option value="PENDING">Previsto/pendente</option>
-                    <option value="PAID">Pago</option>
+                    <option value="PENDING">
+                      {t("finance.payroll.statusPlanned")}
+                    </option>
+                    <option value="PAID">
+                      {t("finance.payroll.statusPaidOption")}
+                    </option>
                   </select>
                 </div>
                 {status === "PAID" ? (
                   <div className="form-grid">
                     <div className="field">
-                      <label htmlFor="payroll-cash">Data do pagamento</label>
+                      <label htmlFor="payroll-cash">
+                        {t("finance.payroll.cashDate")}
+                      </label>
                       <input
                         id="payroll-cash"
                         type="date"
@@ -432,7 +505,9 @@ export default function PayrollPage() {
                       />
                     </div>
                     <div className="field">
-                      <label htmlFor="payroll-account">Conta de saída</label>
+                      <label htmlFor="payroll-account">
+                        {t("finance.payroll.account")}
+                      </label>
                       <select
                         id="payroll-account"
                         value={accountId}
@@ -443,8 +518,8 @@ export default function PayrollPage() {
                       >
                         <option value="">
                           {editing?.status === "PAID"
-                            ? "Manter conta atual"
-                            : "Selecione…"}
+                            ? t("finance.payroll.keepAccount")
+                            : t("finance.payroll.select")}
                         </option>
                         {accounts.map((account) => (
                           <option key={account.id} value={account.id}>
@@ -457,14 +532,13 @@ export default function PayrollPage() {
                 ) : null}
                 <button className="button" type="submit" disabled={saving}>
                   {saving
-                    ? "Salvando…"
+                    ? t("finance.payroll.saving")
                     : editing
-                      ? "Salvar alterações"
-                      : "Lançar verba"}
+                      ? t("finance.payroll.saveChanges")
+                      : t("finance.payroll.create")}
                 </button>
                 <p className="muted-small">
-                  Ao marcar como pago, uma despesa de folha é criada
-                  automaticamente no financeiro e entra no caixa/DRE.
+                  {t("finance.payroll.paidNote")}
                 </p>
               </form>
             </section>

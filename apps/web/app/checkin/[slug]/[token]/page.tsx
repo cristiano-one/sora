@@ -1,8 +1,9 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   confirmPublicCheckin,
@@ -15,6 +16,9 @@ export default function CheckinPage() {
   const params = useParams<{ slug: string; token: string }>();
   const slug = Array.isArray(params.slug) ? params.slug[0] : params.slug;
   const token = Array.isArray(params.token) ? params.token[0] : params.token;
+  const { t } = useI18n();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [data, setData] = useState<PublicCheckin | null>(null);
   const [loading, setLoading] = useState(true);
   const [confirming, setConfirming] = useState(false);
@@ -22,7 +26,7 @@ export default function CheckinPage() {
 
   useEffect(() => {
     if (!slug || !token) {
-      setError("Link de check-in inválido.");
+      setError(tRef.current("checkin.invalidLink"));
       setLoading(false);
       return;
     }
@@ -36,7 +40,7 @@ export default function CheckinPage() {
         setError(
           err instanceof ApiError
             ? err.message
-            : "Check-in inválido ou expirado.",
+            : tRef.current("checkin.loadError"),
         );
       })
       .finally(() => {
@@ -55,7 +59,9 @@ export default function CheckinPage() {
       setData(await confirmPublicCheckin(slug, token));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Não foi possível fazer check-in.",
+        err instanceof ApiError
+          ? err.message
+          : t("checkin.confirmError"),
       );
     } finally {
       setConfirming(false);
@@ -66,7 +72,7 @@ export default function CheckinPage() {
     return (
       <main className="public-shell">
         <div className="public-card public-card-narrow">
-          <p className="subtitle">Carregando check-in…</p>
+          <p className="subtitle">{t("checkin.loading")}</p>
         </div>
       </main>
     );
@@ -77,9 +83,9 @@ export default function CheckinPage() {
       <main className="public-shell">
         <div className="public-card public-card-narrow">
           <div className="public-success-mark public-success-muted">!</div>
-          <h1>Check-in indisponível</h1>
+          <h1>{t("checkin.unavailableTitle")}</h1>
           <p className="subtitle">
-            {error ?? "Este link é inválido ou expirou."}
+            {error ?? t("checkin.invalidOrExpired")}
           </p>
         </div>
       </main>
@@ -96,7 +102,7 @@ export default function CheckinPage() {
           <div className="brand-mark">S</div>
           <div>
             <div className="brand-name">{data.tenant_name}</div>
-            <div className="brand-tag">Check-in de chegada</div>
+            <div className="brand-tag">{t("checkin.brandTag")}</div>
           </div>
         </div>
 
@@ -105,28 +111,28 @@ export default function CheckinPage() {
         </div>
         <h1>
           {checked
-            ? `Tudo certo, ${data.client_name}!`
-            : `Olá, ${data.client_name}!`}
+            ? t("checkin.greetingDone", { name: data.client_name })
+            : t("checkin.greeting", { name: data.client_name })}
         </h1>
         <p className="subtitle">
           {checked
-            ? "Sua chegada foi registrada. A equipe já foi avisada."
+            ? t("checkin.doneSubtitle")
             : blocked
-              ? "Este atendimento não está disponível para check-in."
-              : "Confirme sua chegada para avisarmos a equipe."}
+              ? t("checkin.blockedSubtitle")
+              : t("checkin.readySubtitle")}
         </p>
 
         <dl className="public-summary checkin-summary">
           <div>
-            <dt>Serviço</dt>
+            <dt>{t("checkin.service")}</dt>
             <dd>{data.service_name}</dd>
           </div>
           <div>
-            <dt>Profissional</dt>
+            <dt>{t("checkin.professional")}</dt>
             <dd>{data.collaborator_name}</dd>
           </div>
           <div>
-            <dt>Horário</dt>
+            <dt>{t("checkin.time")}</dt>
             <dd>
               {formatTime(data.starts_at)}–{formatTime(data.ends_at)}
             </dd>
@@ -137,7 +143,9 @@ export default function CheckinPage() {
 
         {checked ? (
           <p className="public-notice">
-            Check-in realizado às {formatTime(data.checked_in_at!)}.
+            {t("checkin.doneAt", {
+              time: formatTime(data.checked_in_at!),
+            })}
           </p>
         ) : data.can_checkin ? (
           <button
@@ -146,7 +154,7 @@ export default function CheckinPage() {
             onClick={handleCheckin}
             disabled={confirming}
           >
-            {confirming ? "Confirmando…" : "Confirmar que cheguei"}
+            {confirming ? t("checkin.confirming") : t("checkin.confirm")}
           </button>
         ) : null}
       </div>

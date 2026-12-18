@@ -12,6 +12,7 @@ from enum import StrEnum
 from uuid import UUID, uuid4
 
 from app.core.redis import tenant_key
+from app.modules.ai.privacy import decrypt_text, encrypt_text
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 
@@ -24,6 +25,7 @@ class DraftKind(StrEnum):
     SCHEDULE = "schedule"
     RESCHEDULE = "reschedule"
     CANCEL = "cancel"
+    EXPENSE = "expense"
 
 
 class DraftAction(BaseModel):
@@ -71,7 +73,7 @@ async def store_draft(
     )
     await redis.set(
         _draft_key(tenant_id, draft.id),
-        draft.model_dump_json(),
+        encrypt_text(draft.model_dump_json()),
         ex=DRAFT_TTL_SECONDS,
     )
     return DraftAction(id=draft.id, kind=draft.kind, summary=draft.summary)
@@ -88,8 +90,10 @@ async def load_draft(
     if raw is None:
         return None
     try:
-        draft = StoredDraft.model_validate_json(raw)
-    except ValueError:
+        text = raw.decode("utf-8") if isinstance(raw, bytes) else str(raw)
+        decrypted = decrypt_text(text)
+        draft = StoredDraft.model_validate_json(decrypted)
+    except Exception:
         return None
     if draft.tenant_id != tenant_id:
         return None

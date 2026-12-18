@@ -1,9 +1,17 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   cancelSubscription,
@@ -24,13 +32,13 @@ import {
   type SubscriptionPlan,
 } from "@/lib/api";
 import { formatIsoDate } from "@/lib/agenda";
-import { billingCycleLabel, formatPrice } from "@/lib/public";
+import { formatPrice } from "@/lib/public";
 
-const STATUS_LABEL: Record<string, string> = {
-  PENDING_PAYMENT: "Aguardando pagamento",
-  ACTIVE: "Ativa",
-  CANCELLED: "Cancelada",
-  EXPIRED: "Expirada",
+const STATUS_LABEL_KEY: Record<string, string> = {
+  PENDING_PAYMENT: "subs.status.PENDING_PAYMENT",
+  ACTIVE: "subs.status.ACTIVE",
+  CANCELLED: "subs.status.CANCELLED",
+  EXPIRED: "subs.status.EXPIRED",
 };
 
 export type SubscriptionSection =
@@ -41,27 +49,23 @@ export type SubscriptionSection =
 
 const SECTION_META: Record<
   SubscriptionSection,
-  { title: string; description: string }
+  { titleKey: string; descriptionKey: string }
 > = {
   subscribers: {
-    title: "Assinantes",
-    description:
-      "Quem tem plano ativo, cotas usadas e vencimento do ciclo.",
+    titleKey: "subs.section.subscribers.title",
+    descriptionKey: "subs.section.subscribers.description",
   },
   plans: {
-    title: "Planos",
-    description:
-      "Clubes de recorrência, preço, ciclo, cotas e status comercial.",
+    titleKey: "subs.section.plans.title",
+    descriptionKey: "subs.section.plans.description",
   },
   contract: {
-    title: "Contratar para cliente",
-    description:
-      "Ativação manual de um plano para um cliente já cadastrado.",
+    titleKey: "subs.section.contract.title",
+    descriptionKey: "subs.section.contract.description",
   },
   "new-plan": {
-    title: "Novo plano",
-    description:
-      "Criação de um clube com serviço incluído, cotas e intervalo mínimo.",
+    titleKey: "subs.section.newPlan.title",
+    descriptionKey: "subs.section.newPlan.description",
   },
 };
 
@@ -71,7 +75,12 @@ export function SubscriptionsDashboard({
   section: SubscriptionSection;
 }) {
   const router = useRouter();
-  const meta = SECTION_META[section];
+  const { t } = useI18n();
+  const tRef = useRef(t);
+  const meta = {
+    title: t(SECTION_META[section].titleKey),
+    description: t(SECTION_META[section].descriptionKey),
+  };
   const [me, setMe] = useState<Me | null>(null);
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [subscriptions, setSubscriptions] = useState<ClientSubscription[]>([]);
@@ -113,6 +122,10 @@ export function SubscriptionsDashboard({
   }, []);
 
   useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
+  useEffect(() => {
     let active = true;
     Promise.all([
       getMe(),
@@ -147,7 +160,7 @@ export function SubscriptionsDashboard({
           setError(
             err instanceof ApiError
               ? err.message
-              : "Falha ao carregar assinaturas.",
+              : tRef.current("subs.loadError"),
           );
         }
       })
@@ -165,7 +178,7 @@ export function SubscriptionsDashboard({
     setNotice(null);
     const wasEditing = Boolean(editingPlan);
     if (!editingPlan && !planServiceId) {
-      setError("Cadastre um serviço antes de criar um plano.");
+      setError(t("subs.selectServiceBeforePlan"));
       return;
     }
     setSavingPlan(true);
@@ -195,13 +208,17 @@ export function SubscriptionsDashboard({
       }
       cancelPlanEdit();
       await reload();
-      setNotice(wasEditing ? "Plano atualizado." : "Plano criado.");
+      setNotice(
+        wasEditing ? t("subs.planUpdated") : t("subs.planCreated"),
+      );
       if (!wasEditing) {
         router.push("/assinaturas/planos");
       }
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao salvar plano.",
+        err instanceof ApiError
+          ? err.message
+          : t("subs.planSaveError"),
       );
     } finally {
       setSavingPlan(false);
@@ -227,16 +244,24 @@ export function SubscriptionsDashboard({
   }
 
   async function handleDeletePlan(plan: SubscriptionPlan) {
-    if (!window.confirm(`Excluir o plano ${plan.name}?`)) return;
+    if (
+      !window.confirm(
+        t("subs.confirmDeletePlan", { name: plan.name }),
+      )
+    ) {
+      return;
+    }
     setError(null);
     try {
       await deleteSubscriptionPlan(plan.id);
       if (editingPlan?.id === plan.id) cancelPlanEdit();
       await reload();
-      setNotice("Plano excluído.");
+      setNotice(t("subs.planDeleted"));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao excluir plano.",
+        err instanceof ApiError
+          ? err.message
+          : t("subs.planDeleteError"),
       );
     }
   }
@@ -248,7 +273,9 @@ export function SubscriptionsDashboard({
       await reload();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao atualizar plano.",
+        err instanceof ApiError
+          ? err.message
+          : t("subs.planUpdateError"),
       );
     }
   }
@@ -258,18 +285,20 @@ export function SubscriptionsDashboard({
     setError(null);
     setNotice(null);
     if (!contractClientId || !contractPlanId) {
-      setError("Selecione o cliente e o plano.");
+      setError(t("subs.selectClientAndPlan"));
       return;
     }
     setSavingContract(true);
     try {
       await createClientSubscription(contractClientId, contractPlanId);
       await reload();
-      setNotice("Assinatura ativada para o cliente.");
+      setNotice(t("subs.subscriptionActivated"));
       router.push("/assinaturas/assinantes");
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao contratar plano.",
+        err instanceof ApiError
+          ? err.message
+          : t("subs.contractError"),
       );
     } finally {
       setSavingContract(false);
@@ -277,17 +306,23 @@ export function SubscriptionsDashboard({
   }
 
   async function handleCancel(subscription: ClientSubscription) {
-    if (!window.confirm(`Cancelar a assinatura de ${subscription.client_name}?`)) {
+    if (
+      !window.confirm(
+        t("subs.confirmCancel", { name: subscription.client_name }),
+      )
+    ) {
       return;
     }
     setError(null);
     try {
       await cancelSubscription(subscription.id);
       await reload();
-      setNotice("Assinatura cancelada.");
+      setNotice(t("subs.subscriptionCancelled"));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao cancelar assinatura.",
+        err instanceof ApiError
+          ? err.message
+          : t("subs.cancelError"),
       );
     }
   }
@@ -295,7 +330,9 @@ export function SubscriptionsDashboard({
   async function handleDeleteSubscription(subscription: ClientSubscription) {
     if (
       !window.confirm(
-        `Excluir a assinatura de ${subscription.client_name}? O histórico de uso será removido.`,
+        t("subs.confirmDelete", {
+          name: subscription.client_name,
+        }),
       )
     ) {
       return;
@@ -304,10 +341,12 @@ export function SubscriptionsDashboard({
     try {
       await deleteSubscription(subscription.id);
       await reload();
-      setNotice("Assinatura excluída.");
+      setNotice(t("subs.subscriptionDeleted"));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao excluir assinatura.",
+        err instanceof ApiError
+          ? err.message
+          : t("subs.deleteError"),
       );
     }
   }
@@ -316,21 +355,25 @@ export function SubscriptionsDashboard({
     return (
       <section className="panel">
         <div className="panel-title">
-          <h2>{editingPlan ? "Editar plano" : "Novo plano"}</h2>
+          <h2>
+            {editingPlan
+              ? t("subs.planForm.editTitle")
+              : t("subs.planForm.newTitle")}
+          </h2>
           {editingPlan ? (
             <button
               className="button button-ghost button-small"
               type="button"
               onClick={cancelPlanEdit}
             >
-              Cancelar edição
+              {t("subs.planForm.cancelEdit")}
             </button>
           ) : null}
         </div>
         <form onSubmit={handleSavePlan}>
           <div className="form-grid">
             <div className="field">
-              <label htmlFor="plan-name">Nome</label>
+              <label htmlFor="plan-name">{t("subs.planForm.name")}</label>
               <input
                 id="plan-name"
                 value={planName}
@@ -340,7 +383,9 @@ export function SubscriptionsDashboard({
               />
             </div>
             <div className="field">
-              <label htmlFor="plan-price">Preço (R$)</label>
+              <label htmlFor="plan-price">
+                {t("subs.planForm.price")}
+              </label>
               <input
                 id="plan-price"
                 value={planPrice}
@@ -349,7 +394,9 @@ export function SubscriptionsDashboard({
               />
             </div>
             <div className="field">
-              <label htmlFor="plan-cycle">Ciclo</label>
+              <label htmlFor="plan-cycle">
+                {t("subs.planForm.cycle")}
+              </label>
               <select
                 id="plan-cycle"
                 value={planCycle}
@@ -357,21 +404,27 @@ export function SubscriptionsDashboard({
                   setPlanCycle(event.target.value as "MONTHLY" | "QUARTERLY")
                 }
               >
-                <option value="MONTHLY">Mensal</option>
-                <option value="QUARTERLY">Trimestral</option>
+                <option value="MONTHLY">
+                  {t("subs.planForm.cycleMonthly")}
+                </option>
+                <option value="QUARTERLY">
+                  {t("subs.planForm.cycleQuarterly")}
+                </option>
               </select>
             </div>
             {!editingPlan ? (
               <>
                 <div className="field">
-                  <label htmlFor="plan-service">Serviço incluído</label>
+                  <label htmlFor="plan-service">
+                    {t("subs.planForm.service")}
+                  </label>
                   <select
                     id="plan-service"
                     value={planServiceId}
                     onChange={(event) => setPlanServiceId(event.target.value)}
                     required
                   >
-                    <option value="">Selecione…</option>
+                    <option value="">{t("subs.planForm.select")}</option>
                     {services.map((service) => (
                       <option key={service.id} value={service.id}>
                         {service.name}
@@ -380,7 +433,9 @@ export function SubscriptionsDashboard({
                   </select>
                 </div>
                 <div className="field">
-                  <label htmlFor="plan-uses">Usos por ciclo</label>
+                  <label htmlFor="plan-uses">
+                    {t("subs.planForm.uses")}
+                  </label>
                   <input
                     id="plan-uses"
                     type="number"
@@ -392,7 +447,7 @@ export function SubscriptionsDashboard({
                 </div>
                 <div className="field">
                   <label htmlFor="plan-interval">
-                    Intervalo mínimo (dias)
+                    {t("subs.planForm.interval")}
                   </label>
                   <input
                     id="plan-interval"
@@ -400,7 +455,7 @@ export function SubscriptionsDashboard({
                     min={0}
                     value={planInterval}
                     onChange={(event) => setPlanInterval(event.target.value)}
-                    placeholder="Opcional"
+                    placeholder={t("subs.planForm.optional")}
                   />
                 </div>
               </>
@@ -408,12 +463,13 @@ export function SubscriptionsDashboard({
           </div>
           {editingPlan ? (
             <p className="muted-small plan-edit-note">
-              Para alterar serviços/cotas, crie um novo plano e desative o
-              anterior. Os assinantes atuais permanecem no plano original.
+              {t("subs.planForm.editNote")}
             </p>
           ) : null}
           <div className="field plan-description">
-            <label htmlFor="plan-description">Descrição (opcional)</label>
+            <label htmlFor="plan-description">
+              {t("subs.planForm.description")}
+            </label>
             <input
               id="plan-description"
               value={planDescription}
@@ -423,10 +479,10 @@ export function SubscriptionsDashboard({
           </div>
           <button className="button" type="submit" disabled={savingPlan}>
             {savingPlan
-              ? "Salvando…"
+              ? t("subs.planForm.saving")
               : editingPlan
-                ? "Salvar alterações"
-                : "Criar plano"}
+                ? t("subs.planForm.saveChanges")
+                : t("subs.planForm.create")}
           </button>
         </form>
       </section>
@@ -437,7 +493,7 @@ export function SubscriptionsDashboard({
     return (
       <AppShell>
         <div className="page">
-          <p className="error">Apenas dono ou administrador acessa assinaturas.</p>
+          <p className="error">{t("subs.restricted")}</p>
         </div>
       </AppShell>
     );
@@ -459,25 +515,29 @@ export function SubscriptionsDashboard({
         {section === "subscribers" ? (
           <section className="panel subscriptions-panel">
             <div className="panel-title">
-              <h2>Assinantes</h2>
+              <h2>{t("subs.subscribers.title")}</h2>
               <span className="muted-small">
-                {subscriptions.length} assinatura(s)
+                {t("subs.subscribers.count", {
+                  count: subscriptions.length,
+                })}
               </span>
             </div>
           {loading ? (
-            <p className="table-empty">Carregando…</p>
+            <p className="table-empty">
+              {t("subs.subscribers.loading")}
+            </p>
           ) : subscriptions.length === 0 ? (
-            <p className="table-empty">Nenhuma assinatura contratada.</p>
+            <p className="table-empty">{t("subs.subscribers.empty")}</p>
           ) : (
             <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Cliente</th>
-                    <th>Plano</th>
-                    <th>Cotas</th>
-                    <th>Vigência</th>
-                    <th>Status</th>
+                    <th>{t("subs.subscribers.colClient")}</th>
+                    <th>{t("subs.subscribers.colPlan")}</th>
+                    <th>{t("subs.subscribers.colQuotas")}</th>
+                    <th>{t("subs.subscribers.colValidity")}</th>
+                    <th>{t("subs.subscribers.colStatus")}</th>
                     <th />
                   </tr>
                 </thead>
@@ -497,7 +557,11 @@ export function SubscriptionsDashboard({
                           .join(" · ") || "—"}
                       </td>
                       <td className="muted-small">
-                        até {formatIsoDate(subscription.current_period_end)}
+                        {t("subs.subscribers.until", {
+                          date: formatIsoDate(
+                            subscription.current_period_end,
+                          ),
+                        })}
                       </td>
                       <td>
                         <span
@@ -507,8 +571,9 @@ export function SubscriptionsDashboard({
                               : ""
                           }`}
                         >
-                          {STATUS_LABEL[subscription.status] ??
-                            subscription.status}
+                          {STATUS_LABEL_KEY[subscription.status]
+                            ? t(STATUS_LABEL_KEY[subscription.status])
+                            : subscription.status}
                         </span>
                       </td>
                       <td>
@@ -520,7 +585,7 @@ export function SubscriptionsDashboard({
                               type="button"
                               onClick={() => handleCancel(subscription)}
                             >
-                              Cancelar
+                              {t("subs.subscribers.cancel")}
                             </button>
                           ) : null}
                           {subscription.status === "CANCELLED" ||
@@ -532,7 +597,7 @@ export function SubscriptionsDashboard({
                                 handleDeleteSubscription(subscription)
                               }
                             >
-                              Excluir
+                              {t("subs.subscribers.delete")}
                             </button>
                           ) : null}
                         </div>
@@ -556,20 +621,22 @@ export function SubscriptionsDashboard({
           {section === "plans" ? (
             <section className="panel">
               <div className="panel-title">
-                <h2>Planos</h2>
-                <span className="muted-small">{plans.length} plano(s)</span>
+                <h2>{t("subs.plans.title")}</h2>
+                <span className="muted-small">
+                  {t("subs.plans.count", { count: plans.length })}
+                </span>
               </div>
             {plans.length === 0 ? (
-              <p className="table-empty">Nenhum plano cadastrado.</p>
+              <p className="table-empty">{t("subs.plans.empty")}</p>
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Plano</th>
-                      <th>Preço</th>
-                      <th>Cotas</th>
-                      <th>Status</th>
+                      <th>{t("subs.plans.colPlan")}</th>
+                      <th>{t("subs.plans.colPrice")}</th>
+                      <th>{t("subs.plans.colQuotas")}</th>
+                      <th>{t("subs.plans.colStatus")}</th>
                       <th />
                     </tr>
                   </thead>
@@ -587,22 +654,28 @@ export function SubscriptionsDashboard({
                         <td className="price-cell">
                           {formatPrice(plan.price)}{" "}
                           <span className="muted-small">
-                            {billingCycleLabel(plan.billing_cycle)}
+                            {plan.billing_cycle === "MONTHLY"
+                              ? t("subs.billing.monthly")
+                              : t("subs.billing.quarterly")}
                           </span>
                         </td>
                         <td className="muted-small">
                           {plan.items
                             .map(
                               (item) =>
-                                `${serviceNames.get(item.service_id) ?? "Serviço"}: ${item.uses_per_cycle}x`,
+                                `${serviceNames.get(item.service_id) ?? t("subs.plans.fallbackService")}: ${item.uses_per_cycle}x`,
                             )
                             .join(" · ")}
                         </td>
                         <td>
                           {plan.is_active ? (
-                            <span className="pill pill-active">Ativo</span>
+                            <span className="pill pill-active">
+                              {t("subs.plans.statusActive")}
+                            </span>
                           ) : (
-                            <span className="pill">Inativo</span>
+                            <span className="pill">
+                              {t("subs.plans.statusInactive")}
+                            </span>
                           )}
                         </td>
                         <td>
@@ -612,21 +685,23 @@ export function SubscriptionsDashboard({
                               type="button"
                               onClick={() => startPlanEdit(plan)}
                             >
-                              Editar
+                              {t("subs.plans.edit")}
                             </button>
                             <button
                               className="button button-ghost button-small"
                               type="button"
                               onClick={() => togglePlan(plan)}
                             >
-                              {plan.is_active ? "Desativar" : "Ativar"}
+                              {plan.is_active
+                                ? t("subs.plans.deactivate")
+                                : t("subs.plans.activate")}
                             </button>
                             <button
                               className="button button-ghost button-small button-danger"
                               type="button"
                               onClick={() => handleDeletePlan(plan)}
                             >
-                              Excluir
+                              {t("subs.plans.delete")}
                             </button>
                           </div>
                         </td>
@@ -644,18 +719,20 @@ export function SubscriptionsDashboard({
           {section === "contract" ? (
             <section className="panel">
               <div className="panel-title">
-                <h2>Contratar para cliente</h2>
+                <h2>{t("subs.contract.title")}</h2>
               </div>
             <form onSubmit={handleContract}>
               <div className="field">
-                <label htmlFor="contract-client">Cliente</label>
+                <label htmlFor="contract-client">
+                  {t("subs.contract.client")}
+                </label>
                 <select
                   id="contract-client"
                   value={contractClientId}
                   onChange={(event) => setContractClientId(event.target.value)}
                   required
                 >
-                  <option value="">Selecione…</option>
+                  <option value="">{t("subs.contract.select")}</option>
                   {clients.map((client) => (
                     <option key={client.id} value={client.id}>
                       {client.full_name}
@@ -664,14 +741,16 @@ export function SubscriptionsDashboard({
                 </select>
               </div>
               <div className="field">
-                <label htmlFor="contract-plan">Plano</label>
+                <label htmlFor="contract-plan">
+                  {t("subs.contract.plan")}
+                </label>
                 <select
                   id="contract-plan"
                   value={contractPlanId}
                   onChange={(event) => setContractPlanId(event.target.value)}
                   required
                 >
-                  <option value="">Selecione…</option>
+                  <option value="">{t("subs.contract.select")}</option>
                   {plans
                     .filter((plan) => plan.is_active)
                     .map((plan) => (
@@ -686,7 +765,9 @@ export function SubscriptionsDashboard({
                 type="submit"
                 disabled={savingContract}
               >
-                {savingContract ? "Ativando…" : "Ativar assinatura"}
+                {savingContract
+                  ? t("subs.contract.submitting")
+                  : t("subs.contract.submit")}
               </button>
             </form>
             </section>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   confirmAdminPayment,
@@ -14,14 +15,8 @@ import {
 import { formatIsoDate, formatTime } from "@/lib/agenda";
 import { formatPrice } from "@/lib/public";
 
-const STATUS_LABEL: Record<AdminPayment["status"], string> = {
-  PENDING: "Pendente",
-  PAID: "Pago",
-  EXPIRED: "Expirado",
-  CANCELLED: "Cancelado",
-};
-
 export default function PaymentsPage() {
+  const { t } = useI18n();
   const [me, setMe] = useState<Me | null>(null);
   const [payments, setPayments] = useState<AdminPayment[]>([]);
   const [filter, setFilter] = useState<"PENDING" | "ALL">("PENDING");
@@ -38,12 +33,14 @@ export default function PaymentsPage() {
       setPayments(await getAdminPayments(status));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao carregar cobranças.",
+        err instanceof ApiError
+          ? err.message
+          : t("ops.payments.loadError"),
       );
     } finally {
       setLoading(false);
     }
-  }, [filter]);
+  }, [filter, t]);
 
   useEffect(() => {
     let active = true;
@@ -52,12 +49,12 @@ export default function PaymentsPage() {
         if (active) setMe(data);
       })
       .catch(() => {
-        if (active) setError("Sessão expirada.");
+        if (active) setError(t("ops.payments.sessionExpired"));
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (!me) return;
@@ -71,8 +68,10 @@ export default function PaymentsPage() {
   async function handleConfirm(payment: AdminPayment) {
     if (
       !window.confirm(
-        `Confirmar manualmente o Pix de ${formatPrice(payment.amount)} ` +
-          `de ${payment.client_name}?`,
+        t("ops.payments.confirmPix", {
+          amount: formatPrice(payment.amount) ?? "",
+          client: payment.client_name,
+        }),
       )
     ) {
       return;
@@ -83,10 +82,12 @@ export default function PaymentsPage() {
     try {
       await confirmAdminPayment(payment.id);
       await load();
-      setNotice("Pagamento confirmado e compromisso liberado.");
+      setNotice(t("ops.payments.confirmed"));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao confirmar pagamento.",
+        err instanceof ApiError
+          ? err.message
+          : t("ops.payments.confirmError"),
       );
     } finally {
       setBusyId(null);
@@ -100,11 +101,8 @@ export default function PaymentsPage() {
       <div className="page">
         <header className="page-header">
           <div>
-            <h1>Sinais Pix</h1>
-            <p>
-              Acompanhe cobranças pendentes e confirme pagamentos recebidos
-              fora do gateway.
-            </p>
+            <h1>{t("ops.payments.title")}</h1>
+            <p>{t("ops.payments.subtitle")}</p>
           </div>
           {isManager ? (
             <div className="page-actions">
@@ -115,7 +113,7 @@ export default function PaymentsPage() {
                 type="button"
                 onClick={() => setFilter("PENDING")}
               >
-                Pendentes
+                {t("ops.payments.filterPending")}
               </button>
               <button
                 className={`button button-ghost button-small ${
@@ -124,7 +122,7 @@ export default function PaymentsPage() {
                 type="button"
                 onClick={() => setFilter("ALL")}
               >
-                Todas
+                {t("ops.payments.filterAll")}
               </button>
             </div>
           ) : null}
@@ -134,30 +132,32 @@ export default function PaymentsPage() {
         {notice ? <p className="public-notice">{notice}</p> : null}
 
         {me && !isManager ? (
-          <p className="error">Acesso restrito a gestores e administradores.</p>
+          <p className="error">{t("ops.payments.restricted")}</p>
         ) : (
           <section className="panel">
             <div className="panel-title">
-              <h2>Cobranças</h2>
+              <h2>{t("ops.payments.chargesTitle")}</h2>
               <span className="muted-small">{payments.length}</span>
             </div>
             {loading ? (
-              <p className="table-empty">Carregando…</p>
+              <p className="table-empty">{t("common.loading")}</p>
             ) : payments.length === 0 ? (
               <p className="table-empty">
-                Nenhuma cobrança {filter === "PENDING" ? "pendente" : ""}.
+                {filter === "PENDING"
+                  ? t("ops.payments.emptyPending")
+                  : t("ops.payments.emptyAll")}
               </p>
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Cliente</th>
-                      <th>Origem</th>
-                      <th>Valor</th>
-                      <th>Status</th>
-                      <th>Criada</th>
-                      <th>Expira/Pago</th>
+                      <th>{t("ops.payments.colClient")}</th>
+                      <th>{t("ops.payments.colOrigin")}</th>
+                      <th>{t("ops.payments.colAmount")}</th>
+                      <th>{t("ops.payments.colStatus")}</th>
+                      <th>{t("ops.payments.colCreated")}</th>
+                      <th>{t("ops.payments.colExpiresPaid")}</th>
                       <th />
                     </tr>
                   </thead>
@@ -172,10 +172,10 @@ export default function PaymentsPage() {
                         </td>
                         <td>
                           {payment.appointment_id
-                            ? "Sinal de agendamento"
+                            ? t("ops.payments.originAppointmentDeposit")
                             : payment.subscription_id
-                              ? "Assinatura"
-                              : "Cobrança"}
+                              ? t("ops.payments.originSubscription")
+                              : t("ops.payments.originCharge")}
                         </td>
                         <td className="price-cell">
                           {formatPrice(payment.amount)}
@@ -190,7 +190,11 @@ export default function PaymentsPage() {
                                   : ""
                             }`}
                           >
-                            {STATUS_LABEL[payment.status]}
+                            {t(
+                              `ops.payments.status.${payment.status}`,
+                              undefined,
+                              payment.status,
+                            )}
                           </span>
                         </td>
                         <td>{formatIsoDate(payment.created_at)}</td>
@@ -209,8 +213,8 @@ export default function PaymentsPage() {
                               onClick={() => handleConfirm(payment)}
                             >
                               {busyId === payment.id
-                                ? "Confirmando…"
-                                : "Confirmar Pix"}
+                                ? t("ops.payments.confirming")
+                                : t("ops.payments.confirmButton")}
                             </button>
                           ) : null}
                         </td>

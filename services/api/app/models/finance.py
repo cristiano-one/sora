@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Numeric,
     String,
     Text,
@@ -62,6 +63,7 @@ class FinancialCategory(enum.StrEnum):
     UTILITY = "UTILITY"
     MARKETING = "MARKETING"
     PAYROLL = "PAYROLL"
+    PARTNER_PAYOUT = "PARTNER_PAYOUT"
     OTHER_EXPENSE = "OTHER_EXPENSE"
 
 
@@ -132,6 +134,25 @@ class FinancialEntry(Base):
         CheckConstraint(
             "status <> 'PAID' OR cash_date IS NOT NULL",
             name="ck_financial_entries_paid_cash_date",
+        ),
+        Index(
+            "ix_financial_entries_tenant_status_cash_date",
+            "tenant_id",
+            "status",
+            "cash_date",
+        ),
+        Index(
+            "ix_financial_entries_tenant_competence_created",
+            "tenant_id",
+            "competence_date",
+            "created_at",
+        ),
+        Index(
+            "ix_financial_entries_tenant_status_competence_category",
+            "tenant_id",
+            "status",
+            "competence_date",
+            "category",
         ),
     )
 

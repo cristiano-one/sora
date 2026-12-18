@@ -14,16 +14,19 @@ from app.api.schemas.agenda import (
     AppointmentUpdateRequest,
     AvailabilityResponse,
     CheckinLinkResponse,
+    WaitingRoomItemResponse,
 )
 from app.core.audit import client_ip, record_audit
 from app.core.auth.dependencies import (
     Principal,
     get_current_principal,
     get_tenant_session,
+    require_ai_inbox,
 )
 from app.core.config import settings
 from app.core.redis import get_redis
-from app.models import Appointment, Tenant
+from app.db.rls import set_tenant_context
+from app.models import Appointment, AppointmentStatus, Tenant
 from app.modules.agenda.service import (
     AgendaBusyError,
     ForbiddenAgendaError,
@@ -69,7 +72,7 @@ def _appointment_response(appointment: Appointment) -> AppointmentResponse:
         collaborator_id=appointment.collaborator_id,
         client_id=appointment.client_id,
         service_id=appointment.service_id,
-        client_name=appointment.client.full_name,
+        client_name=appointment.client_name or appointment.client.full_name,
         service_name=appointment.service.name,
         starts_at=appointment.starts_at,
         ends_at=appointment.ends_at,
@@ -173,6 +176,59 @@ async def list_appointments_endpoint(
     return [_appointment_response(appointment) for appointment in appointments]
 
 
+def _waiting_display_name(full_name: str) -> str:
+    parts = [part for part in full_name.strip().split() if part]
+    if not parts:
+        return "Cliente"
+    if len(parts) == 1:
+        return parts[0]
+    return f"{parts[0]} {parts[-1][0].upper()}."
+
+
+@router.get(
+    "/appointments/waiting-room",
+    response_model=list[WaitingRoomItemResponse],
+    summary="Lista minimizada de check-ins para TV da sala de espera",
+)
+async def waiting_room_endpoint(
+    day: date | None = Query(default=None, alias="date"),
+    principal: Principal = Depends(require_ai_inbox),
+    session: AsyncSession = Depends(get_tenant_session),
+) -> list[WaitingRoomItemResponse]:
+    target = day or datetime.now(
+        ZoneInfo(settings.default_tenant_timezone)
+    ).date()
+    from_dt, to_dt = _day_bounds(target, target)
+    appointments = await list_appointments(
+        session,
+        principal=principal,
+        from_dt=from_dt,
+        to_dt=to_dt,
+        collaborator_id=None,
+    )
+    closed = {
+        AppointmentStatus.CANCELLED,
+        AppointmentStatus.EXPIRED,
+        AppointmentStatus.COMPLETED,
+        AppointmentStatus.NO_SHOW,
+    }
+    items = [
+        WaitingRoomItemResponse(
+            id=appointment.id,
+            client_display_name=_waiting_display_name(
+                appointment.client_name or appointment.client.full_name
+            ),
+            starts_at=appointment.starts_at,
+            checked_in_at=appointment.checked_in_at,
+        )
+        for appointment in appointments
+        if appointment.checked_in_at is not None
+        and appointment.status not in closed
+    ]
+    items.sort(key=lambda item: item.checked_in_at)
+    return items
+
+
 @router.get(
     "/appointments/{appointment_id}",
     response_model=AppointmentResponse,
@@ -193,6 +249,60 @@ async def get_appointment_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Agendamento não encontrado",
         )
+    return _appointment_response(appointment)
+
+
+_CHECKIN_BLOCKED_STATUSES = (
+    AppointmentStatus.CANCELLED,
+    AppointmentStatus.EXPIRED,
+    AppointmentStatus.COMPLETED,
+    AppointmentStatus.NO_SHOW,
+)
+
+
+@router.post(
+    "/appointments/{appointment_id}/checkin",
+    response_model=AppointmentResponse,
+    summary="Marca a chegada do cliente pelo app/painel",
+)
+async def checkin_appointment_endpoint(
+    appointment_id: UUID,
+    request: Request,
+    principal: Principal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_tenant_session),
+) -> AppointmentResponse:
+    appointment = await get_appointment(
+        session,
+        principal=principal,
+        appointment_id=appointment_id,
+    )
+    if appointment is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Agendamento não encontrado",
+        )
+    if appointment.status in _CHECKIN_BLOCKED_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Check-in indisponível para este agendamento",
+        )
+
+    already_checked_in = appointment.checked_in_at is not None
+    if not already_checked_in:
+        appointment.checked_in_at = datetime.now(UTC)
+        await session.commit()
+        await set_tenant_context(session, principal.tenant_id)
+
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="appointment.checkin",
+        resource_type="appointment",
+        resource_id=appointment.id,
+        ip_address=client_ip(request),
+        details={"already_checked_in": already_checked_in},
+    )
     return _appointment_response(appointment)
 
 

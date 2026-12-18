@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
+import { useI18n } from "@/components/i18n-provider";
+import { InfoHint } from "@/components/info-hint";
 import { useSettings } from "@/components/settings/settings-context";
 import {
   ApiError,
@@ -15,20 +17,21 @@ import {
 } from "@/lib/api";
 import { formatIsoDate, formatTime } from "@/lib/agenda";
 
-const TRIGGER_LABEL: Record<AutomationTrigger, string> = {
-  BOOKING_CONFIRMATION: "Confirmação imediata",
-  REMINDER_24H: "Lembrete 24h",
-  REMINDER_2H: "Lembrete 2h",
-  POST_SERVICE: "Pós-atendimento",
-  WINBACK_60D: "Recuperação 60 dias",
-  BIRTHDAY: "Aniversário",
+const TRIGGER_LABEL_KEY: Record<AutomationTrigger, string> = {
+  BOOKING_CONFIRMATION: "automations.trigger.BOOKING_CONFIRMATION",
+  REMINDER_24H: "automations.trigger.REMINDER_24H",
+  REMINDER_2H: "automations.trigger.REMINDER_2H",
+  CHECKIN_REMINDER: "automations.trigger.CHECKIN_REMINDER",
+  POST_SERVICE: "automations.trigger.POST_SERVICE",
+  WINBACK_60D: "automations.trigger.WINBACK_60D",
+  BIRTHDAY: "automations.trigger.BIRTHDAY",
 };
 
-const STATUS_LABEL: Record<AutomationRun["status"], string> = {
-  PENDING: "Pendente",
-  SENT: "Enviado",
-  SKIPPED: "Ignorado",
-  FAILED: "Falhou",
+const STATUS_LABEL_KEY: Record<AutomationRun["status"], string> = {
+  PENDING: "automations.status.PENDING",
+  SENT: "automations.status.SENT",
+  SKIPPED: "automations.status.SKIPPED",
+  FAILED: "automations.status.FAILED",
 };
 
 type RuleDraft = {
@@ -38,6 +41,8 @@ type RuleDraft = {
 
 export default function AutomationSettingsPage() {
   const { settings, saving, error, notice, save, setError } = useSettings();
+  const { t } = useI18n();
+  const tRef = useRef(t);
   const [birthdayCredit, setBirthdayCredit] = useState("0.00");
   const [rules, setRules] = useState<AutomationRule[]>([]);
   const [drafts, setDrafts] = useState<Record<string, RuleDraft>>({});
@@ -46,6 +51,10 @@ export default function AutomationSettingsPage() {
   const [ruleBusy, setRuleBusy] = useState<string | null>(null);
   const [runBusy, setRunBusy] = useState(false);
   const [runNotice, setRunNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   useEffect(() => {
     if (settings) setBirthdayCredit(settings.birthday_credit_amount);
@@ -72,7 +81,7 @@ export default function AutomationSettingsPage() {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Falha ao carregar automações.",
+          : tRef.current("automations.loadError"),
       );
     } finally {
       setLoadingRules(false);
@@ -102,10 +111,10 @@ export default function AutomationSettingsPage() {
       setRules((current) =>
         current.map((item) => (item.id === updated.id ? updated : item)),
       );
-      setRunNotice(`Automação "${updated.name}" salva.`);
+      setRunNotice(t("automations.ruleSaved", { name: updated.name }));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao salvar automação.",
+        err instanceof ApiError ? err.message : t("automations.saveRuleError"),
       );
     } finally {
       setRuleBusy(null);
@@ -120,12 +129,16 @@ export default function AutomationSettingsPage() {
       const result = await runAutomations();
       await loadAutomations();
       setRunNotice(
-        `${result.processed} processada(s): ${result.sent} enviada(s), ` +
-          `${result.failed} falha(s), ${result.skipped} ignorada(s).`,
+        t("automations.runSummary", {
+          processed: result.processed,
+          sent: result.sent,
+          failed: result.failed,
+          skipped: result.skipped,
+        }),
       );
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao executar automações.",
+        err instanceof ApiError ? err.message : t("automations.runError"),
       );
     } finally {
       setRunBusy(false);
@@ -136,7 +149,7 @@ export default function AutomationSettingsPage() {
     return (
       <div className="page">
         <p className={error ? "error" : "table-empty"}>
-          {error ?? "Carregando configurações…"}
+          {error ?? t("settings.loading")}
         </p>
       </div>
     );
@@ -148,11 +161,8 @@ export default function AutomationSettingsPage() {
     <div className="page">
       <header className="page-header">
         <div>
-          <h1>Automações</h1>
-          <p>
-            Confirmações, lembretes, pós-atendimento e recuperação de clientes
-            pelo WhatsApp.
-          </p>
+          <h1>{t("automations.title")}</h1>
+          <p>{t("automations.subtitle")}</p>
         </div>
         <div className="page-actions">
           <button
@@ -160,7 +170,7 @@ export default function AutomationSettingsPage() {
             type="button"
             onClick={() => loadAutomations()}
           >
-            Atualizar
+            {t("automations.refresh")}
           </button>
           <button
             className="button button-small"
@@ -168,7 +178,7 @@ export default function AutomationSettingsPage() {
             disabled={runBusy}
             onClick={handleRun}
           >
-            {runBusy ? "Executando…" : "Executar agora"}
+            {runBusy ? t("automations.running") : t("automations.runNow")}
           </button>
         </div>
       </header>
@@ -176,14 +186,15 @@ export default function AutomationSettingsPage() {
       {error ? <p className="error">{error}</p> : null}
       {notice ? <p className="public-notice">{notice}</p> : null}
       {runNotice ? <p className="public-notice">{runNotice}</p> : null}
+      <p className="muted-small">{t("automations.optOutNote")}</p>
 
       <section className="panel">
         <div className="panel-title">
-          <h2>Réguas de relacionamento</h2>
+          <h2>{t("automations.rulesTitle")}</h2>
           <span className="muted-small">WhatsApp</span>
         </div>
         {loadingRules ? (
-          <p className="table-empty">Carregando réguas…</p>
+          <p className="table-empty">{t("automations.loadingRules")}</p>
         ) : (
           <div className="automation-rules">
             {rules.map((rule) => {
@@ -196,7 +207,7 @@ export default function AutomationSettingsPage() {
                   <div className="automation-rule-head">
                     <div>
                       <span className="landing-tag">
-                        {TRIGGER_LABEL[rule.trigger]}
+                        {t(TRIGGER_LABEL_KEY[rule.trigger])}
                       </span>
                       <h3>{rule.name}</h3>
                     </div>
@@ -214,7 +225,11 @@ export default function AutomationSettingsPage() {
                           }))
                         }
                       />
-                      <span>{draft.is_active ? "Ativa" : "Inativa"}</span>
+                      <span>
+                        {draft.is_active
+                          ? t("automations.active")
+                          : t("automations.inactive")}
+                      </span>
                     </label>
                   </div>
                   <textarea
@@ -233,9 +248,9 @@ export default function AutomationSettingsPage() {
                   />
                   <div className="automation-rule-foot">
                     <span className="muted-small">
-                      Variáveis: {"{first_name}"}, {"{client_name}"},{" "}
-                      {"{service}"}, {"{date}"}, {"{time}"},{" "}
-                      {"{collaborator}"}
+                      {t("automations.variablesLabel")} {"{first_name}"},{" "}
+                      {"{client_name}"}, {"{service}"}, {"{date}"},{" "}
+                      {"{time}"}, {"{collaborator}"}, {"{checkin_url}"}
                     </span>
                     <button
                       className="button button-small"
@@ -243,7 +258,9 @@ export default function AutomationSettingsPage() {
                       disabled={ruleBusy === rule.id}
                       onClick={() => handleSaveRule(rule)}
                     >
-                      {ruleBusy === rule.id ? "Salvando…" : "Salvar régua"}
+                      {ruleBusy === rule.id
+                        ? t("common.saving")
+                        : t("automations.saveRule")}
                     </button>
                   </div>
                 </article>
@@ -255,27 +272,30 @@ export default function AutomationSettingsPage() {
 
       <section className="panel section-gap">
         <div className="panel-title">
-          <h2>Execuções recentes</h2>
+          <h2>{t("automations.recentRuns")}</h2>
           <span className="muted-small">{runs.length}</span>
         </div>
         {runs.length === 0 ? (
-          <p className="table-empty">Nenhuma execução registrada.</p>
+          <p className="table-empty">{t("automations.noRuns")}</p>
         ) : (
           <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Régua</th>
-                  <th>Agendada</th>
-                  <th>Status</th>
-                  <th>Enviada</th>
-                  <th>Erro</th>
+                  <th>{t("automations.colRule")}</th>
+                  <th>{t("automations.colScheduled")}</th>
+                  <th>{t("automations.colStatus")}</th>
+                  <th>{t("automations.colSent")}</th>
+                  <th>{t("automations.colError")}</th>
                 </tr>
               </thead>
               <tbody>
                 {runs.slice(0, 20).map((run) => (
                   <tr key={run.id}>
-                    <td>{ruleNames.get(run.rule_id) ?? "Régua"}</td>
+                    <td>
+                      {ruleNames.get(run.rule_id) ??
+                        t("automations.ruleFallback")}
+                    </td>
                     <td>
                       {formatIsoDate(run.scheduled_for)}{" "}
                       {formatTime(run.scheduled_for)}
@@ -290,7 +310,7 @@ export default function AutomationSettingsPage() {
                               : ""
                         }`}
                       >
-                        {STATUS_LABEL[run.status]}
+                        {t(STATUS_LABEL_KEY[run.status])}
                       </span>
                     </td>
                     <td>
@@ -309,11 +329,19 @@ export default function AutomationSettingsPage() {
 
       <section className="panel section-gap">
         <div className="panel-title">
-          <h2>Crédito de aniversário</h2>
+          <h2>{t("automations.birthdayTitle")}</h2>
         </div>
         <form onSubmit={handleSubmit}>
           <div className="field">
-            <label htmlFor="birthday-credit">Valor do crédito (R$)</label>
+            <div className="field-label-row">
+              <label htmlFor="birthday-credit">
+                {t("automations.birthdayLabel")}
+              </label>
+              <InfoHint
+                text={t("automations.birthdayHint")}
+                label={t("automations.birthdayHelpLabel")}
+              />
+            </div>
             <input
               id="birthday-credit"
               inputMode="decimal"
@@ -321,12 +349,9 @@ export default function AutomationSettingsPage() {
               onChange={(event) => setBirthdayCredit(event.target.value)}
             />
           </div>
-          <p className="muted-small">
-            Zero desativa a geração. A geração roda 1x por ano por cliente e o
-            crédito vale 30 dias.
-          </p>
+          <p className="muted-small">{t("automations.birthdayNote")}</p>
           <button className="button" type="submit" disabled={saving}>
-            {saving ? "Salvando…" : "Salvar crédito"}
+            {saving ? t("common.saving") : t("automations.saveCredit")}
           </button>
         </form>
       </section>

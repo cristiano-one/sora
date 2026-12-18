@@ -12,6 +12,10 @@ from typing import Any, cast
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+from app.api.schemas.finance import (
+    FinancialEntryCreateRequest,
+    FinancialEntryResponse,
+)
 from app.core.auth.dependencies import Principal
 from app.core.config import settings
 from app.core.redis import tenant_key
@@ -20,8 +24,12 @@ from app.models import (
     Appointment,
     AppointmentStatus,
     Client,
+    FinancialAccount,
+    FinancialEntryStatus,
+    FinancialEntryType,
     Tenant,
     TenantSettings,
+    User,
     UserRole,
 )
 from app.modules.agenda.service import (
@@ -36,6 +44,7 @@ from app.modules.agenda.service import (
 )
 from app.modules.ai.agent import (
     AgentDeps,
+    _expense_permission_error,
     consultar_agenda,
     consultar_caixa,
     consultar_meus_horarios_livres,
@@ -43,11 +52,15 @@ from app.modules.ai.agent import (
     contar_aniversariantes,
     listar_profissionais,
     listar_servicos,
+    parse_decimal_amount,
+    parse_expense_category,
+    parse_expense_status,
     ranking_comissoes,
     relatorio_atendimentos,
     resumo_do_dia,
     resumo_financeiro,
     run_command_agent,
+    sanitize_message_history,
 )
 from app.modules.ai.drafts import (
     DraftAction,
@@ -55,11 +68,21 @@ from app.modules.ai.drafts import (
     delete_draft,
     load_draft,
 )
+from app.modules.ai.privacy import (
+    PiiEntityType,
+    PiiVault,
+    register_user_entities,
+)
 from app.modules.ai.providers import (
     ChatProviderError,
     list_chat_models,
     preferred_chat_models,
     supported_chat_providers,
+)
+from app.modules.finance.service import (
+    FinanceNotFoundError,
+    FinanceValidationError,
+    create_entry,
 )
 from pydantic_ai.exceptions import (
     ModelEmptyResponseError,
@@ -136,6 +159,47 @@ def _memory_key(
     return f"{_history_key(tenant_id, user_id, conversation_id)}:memory"
 
 
+async def clear_command_memory(
+    redis: Redis,
+    *,
+    tenant_id: UUID,
+    user_id: UUID,
+    conversation_id: UUID | None = None,
+) -> None:
+    """Apaga histórico/memória do comando e o cofre PII do usuário."""
+    if conversation_id is not None:
+        await redis.delete(
+            _history_key(tenant_id, user_id, conversation_id),
+            _history_summary_key(tenant_id, user_id, conversation_id),
+            _memory_key(tenant_id, user_id, conversation_id),
+        )
+    else:
+        pattern = tenant_key(tenant_id, "ai", "command", str(user_id), "*")
+        keys: list[str] = []
+        async for key in redis.scan_iter(match=pattern):
+            keys.append(str(key))
+        if keys:
+            await redis.delete(*keys)
+    await PiiVault.clear_session(
+        redis,
+        tenant_id=tenant_id,
+        scope="command",
+        session_id=str(user_id),
+    )
+
+
+async def _persist_vault(vault: PiiVault | None) -> None:
+    if vault is None or not vault.has_entries:
+        return
+    try:
+        await vault.save()
+    except Exception:
+        logger.warning(
+            "SORA IA: falha ao persistir cofre PII do comando (tenant_id=%s)",
+            vault.tenant_id,
+        )
+
+
 async def _load_memory(
     redis: Redis,
     *,
@@ -177,6 +241,7 @@ async def _remember_options(
     memory: dict[str, Any],
     messages_json: bytes,
     history_length: int,
+    vault: PiiVault | None = None,
 ) -> None:
     options = _options_from_messages_json(
         messages_json,
@@ -184,7 +249,10 @@ async def _remember_options(
     )
     if options:
         memory["options"] = {
-            str(number): text for number, text in options.items()
+            str(number): (
+                vault.redact_text(text) if vault is not None else text
+            )
+            for number, text in options.items()
         }
     else:
         memory.pop("options", None)
@@ -475,16 +543,22 @@ async def _save_history(
     user_id: UUID,
     conversation_id: UUID,
     messages_json: bytes,
+    vault: PiiVault | None = None,
 ) -> None:
     try:
         messages = ModelMessagesTypeAdapter.validate_json(messages_json)
-        trimmed = _trim_history(messages)
-        older_count = len(messages) - len(trimmed)
+        safe_messages = sanitize_message_history(messages, vault)
+        if safe_messages is None:
+            return
+        trimmed = _trim_history(safe_messages)
+        older_count = len(safe_messages) - len(trimmed)
         if older_count > 0:
             new_summary = _summarize_messages(
-                messages[:older_count],
+                safe_messages[:older_count],
                 settings.ai_command_history_summary_max_chars,
             )
+            if new_summary and vault is not None:
+                new_summary = vault.redact_text(new_summary)
             if new_summary:
                 previous = await _load_history_summary(
                     redis,
@@ -492,7 +566,11 @@ async def _save_history(
                     user_id=user_id,
                     conversation_id=conversation_id,
                 )
+                if previous and vault is not None:
+                    previous = vault.redact_text(previous)
                 combined = f"{previous}\n{new_summary}".strip() if previous else new_summary
+                if vault is not None:
+                    combined = vault.redact_text(combined)
                 combined = combined[-settings.ai_command_history_summary_max_chars :].lstrip()
                 await redis.set(
                     _history_summary_key(
@@ -991,6 +1069,41 @@ async def run_command(
             "Cadastre a chave do provedor de IA para usar os comandos da SORA IA."
         )
 
+    conversation_id = conversation_id or uuid4()
+    vault: PiiVault | None = None
+    if settings.ai_privacy_enabled:
+        vault = await PiiVault.load(
+            redis,
+            tenant_id=principal.tenant_id,
+            scope="command",
+            session_id=str(principal.user_id),
+        )
+        try:
+            users = list(
+                (
+                    await session.scalars(
+                        select(User).where(User.is_active)
+                    )
+                ).all()
+            )
+        except Exception:
+            users = []
+            logger.warning(
+                "SORA IA: não foi possível pré-registrar usuários no cofre PII "
+                "(tenant_id=%s)",
+                principal.tenant_id,
+            )
+        if not any(user.id == principal.user_id for user in users):
+            current_user = await session.get(User, principal.user_id)
+            if current_user is not None:
+                users.append(current_user)
+        for user in users:
+            register_user_entities(
+                vault,
+                user,
+                professional=user.role == UserRole.COLLABORATOR,
+            )
+
     deps = AgentDeps(
         session=session,
         redis=redis,
@@ -998,20 +1111,23 @@ async def run_command(
         tenant=tenant,
         tenant_settings=tenant_settings,
         today=datetime.now(ZoneInfo(settings.default_tenant_timezone)).date(),
+        pii_vault=vault,
     )
-    conversation_id = conversation_id or uuid4()
-    history = await _load_history(
+    raw_history = await _load_history(
         redis,
         tenant_id=principal.tenant_id,
         user_id=principal.user_id,
         conversation_id=conversation_id,
     )
+    history = sanitize_message_history(raw_history, vault)
     history_summary = await _load_history_summary(
         redis,
         tenant_id=principal.tenant_id,
         user_id=principal.user_id,
         conversation_id=conversation_id,
     )
+    if vault is not None and history_summary:
+        history_summary = vault.redact_text(history_summary)
     memory = await _load_memory(
         redis,
         tenant_id=principal.tenant_id,
@@ -1027,7 +1143,9 @@ async def run_command(
             except (TypeError, ValueError):
                 continue
             if isinstance(value, str) and value:
-                stored_options[number] = value
+                stored_options[number] = (
+                    vault.redact_text(value) if vault is not None else value
+                )
     text = _resolve_option_choice(text, history, stored_options)
     stored = memory.get("phones")
     stored_phones = (
@@ -1035,9 +1153,20 @@ async def run_command(
         if isinstance(stored, list)
         else []
     )
-    phones = list(
-        dict.fromkeys([*stored_phones, *_known_phones(history, text)])
-    )
+    if vault is not None:
+        candidate_phones: list[str] = []
+        for item in [*stored_phones, *_known_phones(raw_history, text)]:
+            if item.startswith("<<") and item.endswith(">>"):
+                token: str | None = item
+            else:
+                token = vault.register_known(item, PiiEntityType.PHONE)
+            if token and token not in candidate_phones:
+                candidate_phones.append(token)
+        phones = candidate_phones
+    else:
+        phones = list(
+            dict.fromkeys([*stored_phones, *_known_phones(raw_history, text)])
+        )
     if phones != stored_phones:
         memory["phones"] = phones
         await _save_memory(
@@ -1062,13 +1191,19 @@ async def run_command(
         )
         fast_reply = None
     if fast_reply is not None:
+        history_text = vault.redact_text(text) if vault is not None else text
+        history_reply = (
+            vault.redact_text(fast_reply) if vault is not None else fast_reply
+        )
         await _save_history(
             redis,
             tenant_id=principal.tenant_id,
             user_id=principal.user_id,
             conversation_id=conversation_id,
-            messages_json=_fast_history(text, fast_reply, history),
+            messages_json=_fast_history(history_text, history_reply, history),
+            vault=vault,
         )
+        await _persist_vault(vault)
         if "options" in memory:
             memory.pop("options", None)
             await _save_memory(
@@ -1143,6 +1278,7 @@ async def run_command(
                 user_id=principal.user_id,
                 conversation_id=conversation_id,
                 messages_json=messages_json,
+                vault=vault,
             )
             await _remember_options(
                 redis,
@@ -1152,7 +1288,9 @@ async def run_command(
                 memory=memory,
                 messages_json=messages_json,
                 history_length=len(history or []),
+                vault=vault,
             )
+            await _persist_vault(vault)
             return f"{reply}{note}", drafts, conversation_id
 
         raise AiCommandUnavailableError(
@@ -1216,6 +1354,7 @@ async def run_command(
                 user_id=principal.user_id,
                 conversation_id=conversation_id,
                 messages_json=messages_json,
+                vault=vault,
             )
             await _remember_options(
                 redis,
@@ -1225,7 +1364,9 @@ async def run_command(
                 memory=memory,
                 messages_json=messages_json,
                 history_length=len(history or []),
+                vault=vault,
             )
+            await _persist_vault(vault)
             return f"{reply}{note}", drafts, conversation_id
 
         raise AiCommandRateLimitError(_rate_limit_message(previous, exc)) from exc
@@ -1270,6 +1411,7 @@ async def run_command(
         user_id=principal.user_id,
         conversation_id=conversation_id,
         messages_json=messages_json,
+        vault=vault,
     )
     await _remember_options(
         redis,
@@ -1279,7 +1421,9 @@ async def run_command(
         memory=memory,
         messages_json=messages_json,
         history_length=len(history or []),
+        vault=vault,
     )
+    await _persist_vault(vault)
     return reply, drafts, conversation_id
 
 
@@ -1301,7 +1445,7 @@ async def confirm_draft(
     *,
     principal: Principal,
     draft_id: UUID,
-) -> Appointment:
+) -> Appointment | FinancialEntryResponse:
     """Executa um rascunho previamente criado pelo agente."""
     draft = await load_draft(
         redis,
@@ -1315,102 +1459,187 @@ async def confirm_draft(
     if draft.user_id != principal.user_id:
         raise AiCommandDraftForbiddenError("Este rascunho foi criado por outro usuário.")
 
-    try:
-        if draft.kind == DraftKind.SCHEDULE:
-            client_id_raw = draft.payload.get("client_id")
-            if client_id_raw:
-                client_id = UUID(client_id_raw)
-            else:
-                client_name = (draft.payload.get("client_name") or "").strip()
-                client_phone = (draft.payload.get("client_phone") or "").strip()
-                digits = re.sub(r"\D", "", client_phone)
-                if len(client_name) < 2 or len(digits) < 10:
-                    raise AiCommandExecutionError(
-                        "Rascunho sem cliente válido. Informe nome e telefone."
-                    )
-                existing = await session.scalar(
-                    select(Client).where(Client.phone.like(f"%{digits[-8:]}%")).limit(1)
-                )
-                if existing is not None:
-                    client_id = existing.id
-                else:
-                    new_client = Client(
-                        tenant_id=principal.tenant_id,
-                        full_name=client_name,
-                        phone=digits,
-                        score=100,
-                        is_blocked=False,
-                    )
-                    session.add(new_client)
-                    await session.flush()
-                    client_id = new_client.id
-
-            appointment = await create_appointment(
-                session,
-                redis,
-                principal=principal,
-                client_id=client_id,
-                service_id=UUID(draft.payload["service_id"]),
-                collaborator_id=UUID(draft.payload["collaborator_id"]),
-                starts_at=datetime.fromisoformat(draft.payload["starts_at"]),
-                notes=draft.payload.get("notes") or None,
-            )
-        elif draft.kind == DraftKind.RESCHEDULE:
-            current = await get_appointment(
-                session,
-                principal=principal,
-                appointment_id=UUID(draft.payload["appointment_id"]),
-            )
-            if current is None:
-                raise AiCommandExecutionError("Agendamento não encontrado ou fora do seu escopo.")
-            changes: dict[str, object] = {
-                "starts_at": datetime.fromisoformat(draft.payload["starts_at"]),
-            }
-            # COLLABORATOR só mantém a própria agenda; enviar collaborator_id
-            # seria rejeitado pelo serviço interno.
-            if principal.role != UserRole.COLLABORATOR:
-                changes["collaborator_id"] = UUID(draft.payload["collaborator_id"])
-            appointment = await update_appointment(
-                session,
-                redis,
-                principal=principal,
-                appointment=current,
-                changes=changes,
-            )
-        elif draft.kind == DraftKind.CANCEL:
-            current = await get_appointment(
-                session,
-                principal=principal,
-                appointment_id=UUID(draft.payload["appointment_id"]),
-            )
-            if current is None:
-                raise AiCommandExecutionError("Agendamento não encontrado ou fora do seu escopo.")
-            appointment = await update_appointment(
-                session,
-                redis,
-                principal=principal,
-                appointment=current,
-                changes={"status": AppointmentStatus.CANCELLED},
-            )
-        else:  # pragma: no cover — proteção contra rascunho adulterado
-            raise AiCommandExecutionError("Tipo de rascunho inválido.")
-    except (KeyError, ValueError) as exc:
-        raise AiCommandExecutionError("Rascunho inválido ou expirado.") from exc
-    except AiCommandExecutionError:
-        raise
-    except (
-        ForbiddenAgendaError,
-        InvalidAppointmentError,
-        AgendaBusyError,
-        SlotUnavailableError,
-        QuotaUnavailableError,
-    ) as exc:
-        await session.rollback()
-        raise AiCommandExecutionError(_friendly_execution_error(exc)) from exc
-
-    await delete_draft(
-        redis,
-        tenant_id=principal.tenant_id,
-        draft_id=draft_id,
+    lock_key = tenant_key(
+        principal.tenant_id,
+        "ai",
+        "draft",
+        str(draft_id),
+        "confirm",
     )
-    return appointment
+    acquired = await redis.set(
+        lock_key,
+        str(principal.user_id),
+        nx=True,
+        ex=30,
+    )
+    if not acquired:
+        raise AiCommandExecutionError(
+            "Este rascunho já está sendo confirmado. Aguarde a conclusão."
+        )
+
+    result: Appointment | FinancialEntryResponse
+    try:
+        try:
+            if draft.kind == DraftKind.SCHEDULE:
+                client_id_raw = draft.payload.get("client_id")
+                if client_id_raw:
+                    client_id = UUID(client_id_raw)
+                else:
+                    client_name = (draft.payload.get("client_name") or "").strip()
+                    client_phone = (draft.payload.get("client_phone") or "").strip()
+                    digits = re.sub(r"\D", "", client_phone)
+                    if len(client_name) < 2 or len(digits) < 10:
+                        raise AiCommandExecutionError(
+                            "Rascunho sem cliente válido. Informe nome e telefone."
+                        )
+                    existing = await session.scalar(
+                        select(Client).where(Client.phone.like(f"%{digits[-8:]}%")).limit(1)
+                    )
+                    if existing is not None:
+                        client_id = existing.id
+                    else:
+                        new_client = Client(
+                            tenant_id=principal.tenant_id,
+                            full_name=client_name,
+                            phone=digits,
+                            score=100,
+                            is_blocked=False,
+                        )
+                        session.add(new_client)
+                        await session.flush()
+                        client_id = new_client.id
+
+                result = await create_appointment(
+                    session,
+                    redis,
+                    principal=principal,
+                    client_id=client_id,
+                    service_id=UUID(draft.payload["service_id"]),
+                    collaborator_id=UUID(draft.payload["collaborator_id"]),
+                    starts_at=datetime.fromisoformat(draft.payload["starts_at"]),
+                    notes=draft.payload.get("notes") or None,
+                )
+            elif draft.kind == DraftKind.RESCHEDULE:
+                current = await get_appointment(
+                    session,
+                    principal=principal,
+                    appointment_id=UUID(draft.payload["appointment_id"]),
+                )
+                if current is None:
+                    raise AiCommandExecutionError(
+                        "Agendamento não encontrado ou fora do seu escopo."
+                    )
+                changes: dict[str, object] = {
+                    "starts_at": datetime.fromisoformat(draft.payload["starts_at"]),
+                }
+                # COLLABORATOR só mantém a própria agenda; enviar collaborator_id
+                # seria rejeitado pelo serviço interno.
+                if principal.role != UserRole.COLLABORATOR:
+                    changes["collaborator_id"] = UUID(draft.payload["collaborator_id"])
+                result = await update_appointment(
+                    session,
+                    redis,
+                    principal=principal,
+                    appointment=current,
+                    changes=changes,
+                )
+            elif draft.kind == DraftKind.CANCEL:
+                current = await get_appointment(
+                    session,
+                    principal=principal,
+                    appointment_id=UUID(draft.payload["appointment_id"]),
+                )
+                if current is None:
+                    raise AiCommandExecutionError(
+                        "Agendamento não encontrado ou fora do seu escopo."
+                    )
+                result = await update_appointment(
+                    session,
+                    redis,
+                    principal=principal,
+                    appointment=current,
+                    changes={"status": AppointmentStatus.CANCELLED},
+                )
+            elif draft.kind == DraftKind.EXPENSE:
+                competence_date = date.fromisoformat(
+                    draft.payload["competence_date"]
+                )
+                entry_status = parse_expense_status(draft.payload.get("status"))
+                cash_raw = (draft.payload.get("cash_date") or "").strip()
+                cash_date: date | None = (
+                    date.fromisoformat(cash_raw) if cash_raw else None
+                )
+                if entry_status == FinancialEntryStatus.PAID and cash_date is None:
+                    cash_date = competence_date
+                today = datetime.now(
+                    ZoneInfo(settings.default_tenant_timezone)
+                ).date()
+                permission_error = _expense_permission_error(
+                    principal.role,
+                    competence_date=competence_date,
+                    status=entry_status,
+                    cash_date=cash_date,
+                    today=today,
+                )
+                if permission_error is not None:
+                    raise AiCommandExecutionError(permission_error)
+                category = parse_expense_category(draft.payload.get("category"))
+                amount = parse_decimal_amount(draft.payload.get("amount"))
+                description = (draft.payload.get("description") or "").strip()
+                if len(description) < 2:
+                    raise AiCommandExecutionError(
+                        "Rascunho sem descrição válida. Peça a despesa novamente."
+                    )
+                account_id = UUID(draft.payload["account_id"])
+                account = await session.get(FinancialAccount, account_id)
+                if account is None or not account.is_active:
+                    raise AiCommandExecutionError(
+                        "Conta não encontrada ou inativa para este rascunho."
+                    )
+                body = FinancialEntryCreateRequest(
+                    account_id=account.id,
+                    type=FinancialEntryType.EXPENSE,
+                    category=category,
+                    description=description,
+                    amount=amount,
+                    competence_date=competence_date,
+                    cash_date=cash_date,
+                    status=entry_status,
+                )
+                try:
+                    result = await create_entry(
+                        session,
+                        tenant_id=principal.tenant_id,
+                        created_by=principal.user_id,
+                        body=body,
+                    )
+                except FinanceNotFoundError as exc:
+                    raise AiCommandExecutionError(
+                        "Conta não encontrada ou fora do seu escopo."
+                    ) from exc
+                except FinanceValidationError as exc:
+                    raise AiCommandExecutionError(str(exc)) from exc
+            else:  # pragma: no cover — proteção contra rascunho adulterado
+                raise AiCommandExecutionError("Tipo de rascunho inválido.")
+        except (KeyError, ValueError) as exc:
+            raise AiCommandExecutionError("Rascunho inválido ou expirado.") from exc
+        except AiCommandExecutionError:
+            raise
+        except (
+            ForbiddenAgendaError,
+            InvalidAppointmentError,
+            AgendaBusyError,
+            SlotUnavailableError,
+            QuotaUnavailableError,
+        ) as exc:
+            await session.rollback()
+            raise AiCommandExecutionError(_friendly_execution_error(exc)) from exc
+
+        await delete_draft(
+            redis,
+            tenant_id=principal.tenant_id,
+            draft_id=draft_id,
+        )
+        return result
+    finally:
+        await redis.delete(lock_key)

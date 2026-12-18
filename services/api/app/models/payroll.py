@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Numeric,
     String,
     Text,
@@ -31,6 +32,7 @@ class PayrollKind(enum.StrEnum):
     ADVANCE = "ADVANCE"
     PRO_LABORE = "PRO_LABORE"
     COMMISSION_PAYOUT = "COMMISSION_PAYOUT"
+    PARTNER_PAYOUT = "PARTNER_PAYOUT"
 
 
 class PayrollEntry(Base):
@@ -42,6 +44,24 @@ class PayrollEntry(Base):
         CheckConstraint(
             "status != 'PAID' OR cash_date IS NOT NULL",
             name="ck_payroll_entries_paid_cash_date",
+        ),
+        CheckConstraint(
+            "kind IN ('SALARY', 'ADVANCE', 'PRO_LABORE', "
+            "'COMMISSION_PAYOUT', 'PARTNER_PAYOUT')",
+            name="ck_payroll_entries_kind",
+        ),
+        Index(
+            "ix_payroll_entries_tenant_competence_created",
+            "tenant_id",
+            "competence_date",
+            "created_at",
+        ),
+        Index(
+            "ix_payroll_entries_tenant_user_kind_competence",
+            "tenant_id",
+            "user_id",
+            "kind",
+            "competence_date",
         ),
     )
 

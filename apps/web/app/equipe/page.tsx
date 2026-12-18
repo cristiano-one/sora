@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   createUser,
@@ -16,30 +17,41 @@ import {
 } from "@/lib/api";
 import { formatPrice } from "@/lib/public";
 
-const ROLE_LABEL: Record<string, string> = {
-  OWNER: "Dono / Gestor",
-  ADMIN: "Administrador",
-  COLLABORATOR: "Colaborador",
-};
+type Translate = (
+  key: string,
+  vars?: Record<string, string | number>,
+  fallback?: string,
+) => string;
 
-const EMPLOYMENT_LABEL: Record<string, string> = {
-  EMPLOYEE: "CLT/Funcionário",
-  PARTNER: "Parceiro",
-  MEI: "MEI",
-};
-
-function commissionLabel(user: UserSummary): string {
+function commissionLabel(user: UserSummary, t: Translate): string {
   const parts: string[] = [];
   if (user.commission_percentage) {
     parts.push(`${user.commission_percentage}%`);
   }
   if (parts.length === 0) return "—";
-  return `${parts.join(" + ")} · ${user.commission_base} · ${
-    EMPLOYMENT_LABEL[user.employment_type] ?? user.employment_type
-  } · produtos: ${user.can_earn_product_commission ? "sim" : "não"}`;
+  const base = t(
+    `ops.team.base.${user.commission_base}`,
+    undefined,
+    user.commission_base,
+  );
+  const employment = t(
+    `ops.team.employment.${user.employment_type}`,
+    undefined,
+    user.employment_type ?? "",
+  );
+  const products = user.can_earn_product_commission
+    ? t("ops.team.yes")
+    : t("ops.team.no");
+  return t("ops.team.commissionSummary", {
+    percentage: parts.join(" + "),
+    base,
+    employment,
+    products,
+  });
 }
 
 export default function TeamPage() {
+  const { t } = useI18n();
   const [me, setMe] = useState<Me | null>(null);
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [fullName, setFullName] = useState("");
@@ -81,7 +93,7 @@ export default function TeamPage() {
       .catch((err) => {
         if (active) {
           setError(
-            err instanceof ApiError ? err.message : "Falha ao carregar equipe.",
+            err instanceof ApiError ? err.message : t("ops.team.loadError"),
           );
         }
       })
@@ -91,7 +103,7 @@ export default function TeamPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [t]);
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -133,7 +145,7 @@ export default function TeamPage() {
       await loadUsers();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao salvar usuário.",
+        err instanceof ApiError ? err.message : t("ops.team.saveError"),
       );
     } finally {
       setSaving(false);
@@ -169,7 +181,10 @@ export default function TeamPage() {
   }
 
   async function handleDelete(user: UserSummary) {
-    if (!window.confirm(`Excluir o usuário ${user.full_name}?`)) return;
+    if (
+      !window.confirm(t("ops.team.deleteConfirm", { name: user.full_name }))
+    )
+      return;
     setError(null);
     try {
       await deleteUser(user.id);
@@ -177,7 +192,7 @@ export default function TeamPage() {
       await loadUsers();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao excluir usuário.",
+        err instanceof ApiError ? err.message : t("ops.team.deleteError"),
       );
     }
   }
@@ -189,7 +204,7 @@ export default function TeamPage() {
       await loadUsers();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao atualizar usuário.",
+        err instanceof ApiError ? err.message : t("ops.team.updateError"),
       );
     }
   }
@@ -199,11 +214,8 @@ export default function TeamPage() {
       <div className="page">
         <header className="page-header">
           <div>
-            <h1>Equipe</h1>
-            <p>
-              Colaboradores, administradores e regras de comissão. O dono não
-              pode ser rebaixado.
-            </p>
+            <h1>{t("ops.team.title")}</h1>
+            <p>{t("ops.team.subtitle")}</p>
           </div>
         </header>
 
@@ -212,22 +224,24 @@ export default function TeamPage() {
         <div className="admin-grid">
           <section className="panel">
             <div className="panel-title">
-              <h2>Usuários</h2>
-              <span className="muted-small">{users.length} cadastrados</span>
+              <h2>{t("ops.team.usersTitle")}</h2>
+              <span className="muted-small">
+                {t("ops.team.countRegistered", { count: users.length })}
+              </span>
             </div>
             {loading ? (
-              <p className="table-empty">Carregando…</p>
+              <p className="table-empty">{t("common.loading")}</p>
             ) : users.length === 0 ? (
-              <p className="table-empty">Nenhum usuário encontrado.</p>
+              <p className="table-empty">{t("ops.team.empty")}</p>
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Nome</th>
-                      <th>Papel</th>
-                      <th>Comissão</th>
-                      <th>Status</th>
+                      <th>{t("ops.team.colName")}</th>
+                      <th>{t("ops.team.colRole")}</th>
+                      <th>{t("ops.team.colCommission")}</th>
+                      <th>{t("ops.team.colStatus")}</th>
                       {isManager ? <th /> : null}
                     </tr>
                   </thead>
@@ -240,25 +254,29 @@ export default function TeamPage() {
                         </td>
                         <td>
                           <span className="pill pill-manager">
-                            {ROLE_LABEL[user.role] ?? user.role}
+                            {t(`role.${user.role}`, undefined, user.role)}
                           </span>
                           {user.role === "COLLABORATOR" &&
                           user.can_manage_ai_inbox ? (
                             <div style={{ marginTop: 4 }}>
                               <span className="pill pill-active">
-                                Atendimento
+                                {t("ops.team.inboxPill")}
                               </span>
                             </div>
                           ) : null}
                         </td>
                         <td className="muted-small">
-                          {commissionLabel(user)}
+                          {commissionLabel(user, t)}
                         </td>
                         <td>
                           {user.is_active ? (
-                            <span className="pill pill-active">Ativo</span>
+                            <span className="pill pill-active">
+                              {t("ops.team.active")}
+                            </span>
                           ) : (
-                            <span className="pill">Inativo</span>
+                            <span className="pill">
+                              {t("ops.team.inactive")}
+                            </span>
                           )}
                         </td>
                         {isManager && user.role !== "OWNER" ? (
@@ -269,14 +287,16 @@ export default function TeamPage() {
                                 type="button"
                                 onClick={() => startEdit(user)}
                               >
-                                Editar
+                                {t("ops.team.edit")}
                               </button>
                               <button
                                 className="button button-ghost button-small"
                                 type="button"
                                 onClick={() => toggleActive(user)}
                               >
-                                {user.is_active ? "Desativar" : "Ativar"}
+                                {user.is_active
+                                  ? t("ops.team.deactivate")
+                                  : t("ops.team.activate")}
                               </button>
                               {(isOwner || user.role === "COLLABORATOR") &&
                               user.id !== me?.id ? (
@@ -285,7 +305,7 @@ export default function TeamPage() {
                                   type="button"
                                   onClick={() => handleDelete(user)}
                                 >
-                                  Excluir
+                                  {t("ops.team.delete")}
                                 </button>
                               ) : null}
                             </div>
@@ -304,20 +324,26 @@ export default function TeamPage() {
           {isManager ? (
             <section className="panel">
               <div className="panel-title">
-                <h2>{editing ? "Editar usuário" : "Novo usuário"}</h2>
+                <h2>
+                  {editing
+                    ? t("ops.team.editTitle")
+                    : t("ops.team.newTitle")}
+                </h2>
                 {editing ? (
                   <button
                     className="button button-ghost button-small"
                     type="button"
                     onClick={cancelEdit}
                   >
-                    Cancelar edição
+                    {t("ops.team.cancelEdit")}
                   </button>
                 ) : null}
               </div>
               <form onSubmit={handleSave}>
                 <div className="field">
-                  <label htmlFor="user-name">Nome completo</label>
+                  <label htmlFor="user-name">
+                    {t("ops.team.fullName")}
+                  </label>
                   <input
                     id="user-name"
                     value={fullName}
@@ -327,7 +353,7 @@ export default function TeamPage() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="user-email">E-mail</label>
+                  <label htmlFor="user-email">{t("ops.team.email")}</label>
                   <input
                     id="user-email"
                     type="email"
@@ -350,12 +376,14 @@ export default function TeamPage() {
                         }}
                       />
                       <label htmlFor="user-invite">
-                        Enviar convite por e-mail (usuário define a senha)
+                        {t("ops.team.inviteLabel")}
                       </label>
                     </div>
                     {!sendInvite ? (
                       <div className="field">
-                        <label htmlFor="user-password">Senha inicial</label>
+                        <label htmlFor="user-password">
+                          {t("ops.team.initialPassword")}
+                        </label>
                         <input
                           id="user-password"
                           type="password"
@@ -367,14 +395,13 @@ export default function TeamPage() {
                       </div>
                     ) : (
                       <p className="muted-small">
-                        O convite será registrado no log da API em modo mock e
-                        expira em 7 dias.
+                        {t("ops.team.inviteNote")}
                       </p>
                     )}
                   </>
                 ) : null}
                 <div className="field">
-                  <label htmlFor="user-role">Papel</label>
+                  <label htmlFor="user-role">{t("ops.team.roleLabel")}</label>
                   <select
                     id="user-role"
                     value={role}
@@ -388,13 +415,19 @@ export default function TeamPage() {
                       }
                     }}
                   >
-                    {isOwner ? <option value="ADMIN">Administrador</option> : null}
-                    <option value="COLLABORATOR">Colaborador</option>
+                    {isOwner ? (
+                      <option value="ADMIN">{t("role.ADMIN")}</option>
+                    ) : null}
+                    <option value="COLLABORATOR">
+                      {t("role.COLLABORATOR")}
+                    </option>
                   </select>
                 </div>
                 <div className="form-grid">
                   <div className="field">
-                    <label htmlFor="commission-percentage">Comissão %</label>
+                    <label htmlFor="commission-percentage">
+                      {t("ops.team.commissionPercent")}
+                    </label>
                     <input
                       id="commission-percentage"
                       value={commissionPercentage}
@@ -405,7 +438,9 @@ export default function TeamPage() {
                   </div>
                 </div>
                 <div className="field">
-                  <label htmlFor="commission-base">Base da comissão</label>
+                  <label htmlFor="commission-base">
+                    {t("ops.team.commissionBase")}
+                  </label>
                   <select
                     id="commission-base"
                     value={commissionBase}
@@ -413,12 +448,18 @@ export default function TeamPage() {
                       setCommissionBase(event.target.value as "GROSS" | "NET")
                     }
                   >
-                    <option value="GROSS">Bruto</option>
-                    <option value="NET">Líquido</option>
+                    <option value="GROSS">
+                      {t("ops.team.commissionBaseGross")}
+                    </option>
+                    <option value="NET">
+                      {t("ops.team.commissionBaseNet")}
+                    </option>
                   </select>
                 </div>
                 <div className="field">
-                  <label htmlFor="employment-type">Vínculo</label>
+                  <label htmlFor="employment-type">
+                    {t("ops.team.employmentType")}
+                  </label>
                   <select
                     id="employment-type"
                     value={employmentType}
@@ -428,9 +469,15 @@ export default function TeamPage() {
                       )
                     }
                   >
-                    <option value="EMPLOYEE">CLT/Funcionário</option>
-                    <option value="PARTNER">Parceiro (salão-parceiro)</option>
-                    <option value="MEI">MEI</option>
+                    <option value="EMPLOYEE">
+                      {t("ops.team.employmentEmployee")}
+                    </option>
+                    <option value="PARTNER">
+                      {t("ops.team.employmentPartner")}
+                    </option>
+                    <option value="MEI">
+                      {t("ops.team.employmentMei")}
+                    </option>
                   </select>
                 </div>
                 {role === "COLLABORATOR" ? (
@@ -444,7 +491,7 @@ export default function TeamPage() {
                       }
                     />
                     <label htmlFor="user-ai-inbox">
-                      Acesso ao atendimento WhatsApp (inbox)
+                      {t("ops.team.aiInboxAccess")}
                     </label>
                   </div>
                 ) : null}
@@ -458,15 +505,15 @@ export default function TeamPage() {
                     }
                   />
                   <label htmlFor="user-product-commission">
-                    Recebe comissão sobre produtos vendidos
+                    {t("ops.team.productCommission")}
                   </label>
                 </div>
                 <button className="button" type="submit" disabled={saving}>
                   {saving
-                    ? "Salvando…"
+                    ? t("common.saving")
                     : editing
-                      ? "Salvar alterações"
-                      : "Cadastrar usuário"}
+                      ? t("ops.team.saveChanges")
+                      : t("ops.team.createUser")}
                 </button>
               </form>
             </section>

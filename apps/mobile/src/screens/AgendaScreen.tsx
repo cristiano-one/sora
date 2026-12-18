@@ -10,22 +10,35 @@ import {
 
 import {
   ApiError,
+  checkInAppointment,
   getAppointments,
   getUsers,
   updateAppointmentStatus,
   type Appointment,
   type Me,
 } from "../api";
+import { friendlyApiError } from "../errors";
 import {
   formatDateLabel,
+  formatPrice,
   formatTime,
   shiftDate,
   todayInTenant,
 } from "../format";
-import { colors, STATUS_LABEL, statusTone } from "../theme";
-import { ui } from "../ui";
+import { useI18n } from "../I18nProvider";
+import { interpolate } from "../i18n";
+import { statusLabel, statusTone } from "../theme";
+import { useTheme } from "../ThemeProvider";
 
-export function AgendaScreen({ me }: { me: Me }) {
+export function AgendaScreen({
+  me,
+  onOpenComanda,
+}: {
+  me: Me;
+  onOpenComanda?: (appointment: Appointment) => void;
+}) {
+  const { colors, ui } = useTheme();
+  const { t, locale } = useI18n();
   const [date, setDate] = useState(todayInTenant());
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [collaborators, setCollaborators] = useState<Map<string, string>>(
@@ -34,6 +47,7 @@ export function AgendaScreen({ me }: { me: Me }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [actionId, setActionId] = useState<string | null>(null);
+  const [checkInId, setCheckInId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const isManager = me.role === "OWNER" || me.role === "ADMIN";
@@ -53,14 +67,16 @@ export function AgendaScreen({ me }: { me: Me }) {
         setError(null);
       } catch (err) {
         setError(
-          err instanceof ApiError ? err.message : "Falha ao carregar agenda.",
+          err instanceof ApiError
+            ? err.message
+            : t("agenda.loadError", "Falha ao carregar agenda."),
         );
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [date, isManager],
+    [date, isManager, t],
   );
 
   useEffect(() => {
@@ -76,8 +92,12 @@ export function AgendaScreen({ me }: { me: Me }) {
   }
 
   const totalLabel = useMemo(
-    () => `${appointments.length} agendamento(s)`,
-    [appointments.length],
+    () =>
+      interpolate(
+        t("agenda.appointmentsCount", "{count} agendamento(s)"),
+        { count: appointments.length },
+      ),
+    [appointments.length, t],
   );
 
   async function handleStatus(
@@ -91,10 +111,44 @@ export function AgendaScreen({ me }: { me: Me }) {
       await load();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao atualizar status.",
+        err instanceof ApiError
+          ? err.message
+          : t("agenda.statusError", "Falha ao atualizar status."),
       );
     } finally {
       setActionId(null);
+    }
+  }
+
+  async function handleCheckIn(appointment: Appointment) {
+    setCheckInId(appointment.id);
+    setError(null);
+    try {
+      const updated = await checkInAppointment(appointment.id);
+      setAppointments((current) =>
+        current.map((item) =>
+          item.id === updated.id ? updated : item,
+        ),
+      );
+    } catch (err) {
+      setError(
+        friendlyApiError(
+          err,
+          t("agenda.checkInError", "Não foi possível registrar o check-in."),
+          {
+            403: t(
+              "agenda.checkInForbidden",
+              "Você não tem permissão para fazer o check-in deste agendamento.",
+            ),
+            404: t(
+              "agenda.checkInNotFound",
+              "Agendamento não encontrado ou indisponível para check-in.",
+            ),
+          },
+        ),
+      );
+    } finally {
+      setCheckInId(null);
     }
   }
 
@@ -111,7 +165,7 @@ export function AgendaScreen({ me }: { me: Me }) {
           <View>
             <View style={ui.header}>
               <View style={{ flex: 1 }}>
-                <Text style={ui.title}>Agenda</Text>
+                <Text style={ui.title}>{t("agenda.title", "Agenda")}</Text>
                 <Text style={ui.subtitle}>
                   {formatDateLabel(date)} · {totalLabel}
                 </Text>
@@ -126,12 +180,14 @@ export function AgendaScreen({ me }: { me: Me }) {
               >
                 <Text
                   style={{
-                    color: colors.primary,
+                    color: colors.primaryText,
                     fontSize: 11,
                     fontWeight: "700",
                   }}
                 >
-                  {isManager ? "Visão total" : "Minha agenda"}
+                  {isManager
+                    ? t("agenda.fullView", "Visão total")
+                    : t("agenda.myAgenda", "Minha agenda")}
                 </Text>
               </View>
             </View>
@@ -166,17 +222,19 @@ export function AgendaScreen({ me }: { me: Me }) {
 
             {error ? <Text style={ui.error}>{error}</Text> : null}
             {loading ? (
-              <ActivityIndicator style={{ marginVertical: 24 }} color={colors.primary} />
+              <ActivityIndicator style={{ marginVertical: 24 }} color={colors.primaryText} />
             ) : null}
           </View>
         }
         ListEmptyComponent={
           loading ? undefined : (
-            <Text style={ui.empty}>Nenhum agendamento neste dia.</Text>
+            <Text style={ui.empty}>
+              {t("agenda.empty", "Nenhum agendamento neste dia.")}
+            </Text>
           )
         }
         renderItem={({ item }) => {
-          const tone = statusTone(item.status);
+          const tone = statusTone(item.status, colors);
           const busy = actionId === item.id;
           return (
             <View style={ui.card}>
@@ -206,8 +264,9 @@ export function AgendaScreen({ me }: { me: Me }) {
                     >
                       {item.client_name}
                       {item.subscription_id ? (
-                        <Text style={{ color: colors.primary, fontSize: 10 }}>
-                          {"  "}ASSINANTE
+                        <Text style={{ color: colors.primaryText, fontSize: 10 }}>
+                          {"  "}
+                          {t("agenda.subscriber", "ASSINANTE")}
                         </Text>
                       ) : null}
                     </Text>
@@ -216,12 +275,31 @@ export function AgendaScreen({ me }: { me: Me }) {
                     </Text>
                     {isManager ? (
                       <Text style={{ color: colors.muted, fontSize: 11, marginTop: 2 }}>
-                        {collaborators.get(item.collaborator_id) ?? "Profissional"}
+                        {collaborators.get(item.collaborator_id) ??
+                          t("agenda.professional", "Profissional")}
                       </Text>
                     ) : null}
                     {item.deposit_amount ? (
                       <Text style={{ color: colors.warning, fontSize: 11, marginTop: 2 }}>
-                        Sinal R$ {item.deposit_amount}
+                        {interpolate(
+                          t("agenda.deposit", "Sinal {amount}"),
+                          { amount: formatPrice(item.deposit_amount) },
+                        )}
+                      </Text>
+                    ) : null}
+                    {item.checked_in_at ? (
+                      <Text
+                        style={{
+                          color: colors.success,
+                          fontSize: 11,
+                          fontWeight: "700",
+                          marginTop: 2,
+                        }}
+                      >
+                        {interpolate(
+                          t("agenda.arrivedAt", "Chegou às {time}"),
+                          { time: formatTime(item.checked_in_at) },
+                        )}
                       </Text>
                     ) : null}
                   </View>
@@ -241,7 +319,7 @@ export function AgendaScreen({ me }: { me: Me }) {
                       fontWeight: "700",
                     }}
                   >
-                    {STATUS_LABEL[item.status] ?? item.status}
+                    {statusLabel(item.status, locale)}
                   </Text>
                 </View>
               </View>
@@ -249,7 +327,14 @@ export function AgendaScreen({ me }: { me: Me }) {
               {item.status !== "CANCELLED" &&
               item.status !== "COMPLETED" &&
               item.status !== "EXPIRED" ? (
-                <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    flexWrap: "wrap",
+                    gap: 8,
+                    marginTop: 12,
+                  }}
+                >
                   {item.status !== "CONFIRMED" ? (
                     <Pressable
                       disabled={busy}
@@ -257,7 +342,42 @@ export function AgendaScreen({ me }: { me: Me }) {
                       style={[ui.buttonGhost, { borderColor: colors.success }]}
                     >
                       <Text style={[ui.buttonGhostText, { color: colors.success }]}>
-                        {busy ? "..." : "Confirmar"}
+                        {busy ? "..." : t("agenda.confirm", "Confirmar")}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  {!item.checked_in_at && item.status !== "NO_SHOW" ? (
+                    <Pressable
+                      disabled={busy || checkInId === item.id}
+                      onPress={() => void handleCheckIn(item)}
+                      style={[
+                        ui.buttonGhost,
+                        { borderColor: colors.successBorderSoft },
+                      ]}
+                    >
+                      <Text style={[ui.buttonGhostText, { color: colors.success }]}>
+                        {checkInId === item.id
+                          ? t("agenda.checkingIn", "Check-in…")
+                          : t("agenda.checkIn", "Check-in")}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  {isManager && onOpenComanda ? (
+                    <Pressable
+                      disabled={busy || checkInId === item.id}
+                      onPress={() => onOpenComanda(item)}
+                      style={[
+                        ui.buttonGhost,
+                        { borderColor: colors.primaryBorder },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          ui.buttonGhostText,
+                          { color: colors.primaryText },
+                        ]}
+                      >
+                        {t("agenda.comanda", "Comanda")}
                       </Text>
                     </Pressable>
                   ) : null}
@@ -266,15 +386,17 @@ export function AgendaScreen({ me }: { me: Me }) {
                     onPress={() => handleStatus(item, "COMPLETED")}
                     style={ui.buttonGhost}
                   >
-                    <Text style={ui.buttonGhostText}>Concluir</Text>
+                    <Text style={ui.buttonGhostText}>
+                      {t("agenda.complete", "Concluir")}
+                    </Text>
                   </Pressable>
                   <Pressable
                     disabled={busy}
                     onPress={() => handleStatus(item, "CANCELLED")}
-                    style={[ui.buttonGhost, { borderColor: "#fecaca" }]}
+                    style={[ui.buttonGhost, { borderColor: colors.dangerBorder }]}
                   >
                     <Text style={[ui.buttonGhostText, { color: colors.danger }]}>
-                      Cancelar
+                      {t("agenda.cancel", "Cancelar")}
                     </Text>
                   </Pressable>
                 </View>

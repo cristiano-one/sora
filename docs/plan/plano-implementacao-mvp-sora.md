@@ -294,7 +294,7 @@ Para um sistema multi-tenant com exigência **Zero-Leak** e **baixo custo de tok
 | C | UI Web (texto + voz) e Mobile (texto) | ✅ |
 | D | Voz no App Mobile (`expo-audio`) | ✅ |
 | E | Memória de conversa/follow-ups por sessão | ✅ |
-| F | Tools financeiras de escrita (lançar despesa) com rascunho | ⏳ |
+| F | Tools financeiras de escrita (lançar despesa) com rascunho | ✅ |
 
 ### 5.3. Planos de Assinatura / Clube de Recorrência Online
 1. **Criação de Planos pelo Dono/Gestor:**

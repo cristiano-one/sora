@@ -14,6 +14,7 @@ from app.api.schemas.finance import (
     CommissionSummaryResponse,
     DreResponse,
     FinancialAccountCreateRequest,
+    FinancialAccountOptionResponse,
     FinancialAccountResponse,
     FinancialAccountUpdateRequest,
     FinancialEntryCreateRequest,
@@ -50,6 +51,7 @@ from app.modules.finance.service import (
     export_csv,
     get_account,
     get_entry,
+    list_account_options,
     list_accounts,
     list_entries,
     list_tithe_deliveries,
@@ -61,6 +63,7 @@ from app.modules.finance.service import (
 router = APIRouter(prefix="/finance", tags=["finance"])
 
 _require_owner = require_roles(UserRole.OWNER)
+_require_manager = require_roles(UserRole.OWNER, UserRole.ADMIN)
 
 
 def _period(from_date: date, to_date: date) -> None:
@@ -207,6 +210,18 @@ async def delete_account_endpoint(
 
 
 @router.get(
+    "/accounts/options",
+    response_model=list[FinancialAccountOptionResponse],
+    summary="Opções de conta/caixa sem saldos (OWNER/ADMIN)",
+)
+async def account_options_endpoint(
+    principal: Principal = Depends(_require_manager),
+    session: AsyncSession = Depends(get_tenant_session),
+) -> list[FinancialAccountOptionResponse]:
+    return await list_account_options(session)
+
+
+@router.get(
     "/accounts/balances",
     response_model=list[AccountBalanceResponse],
     summary="Saldo atual por conta/caixa",
@@ -231,7 +246,7 @@ async def list_entries_endpoint(
         alias="status",
     ),
     account_id: UUID | None = Query(default=None),
-    principal: Principal = Depends(_require_owner),
+    principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> list[FinancialEntryResponse]:
     if from_date is not None and to_date is not None:
@@ -254,7 +269,7 @@ async def list_entries_endpoint(
 async def create_entry_endpoint(
     body: FinancialEntryCreateRequest,
     request: Request,
-    principal: Principal = Depends(_require_owner),
+    principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> FinancialEntryResponse:
     try:
@@ -287,7 +302,7 @@ async def update_entry_endpoint(
     entry_id: UUID,
     body: FinancialEntryUpdateRequest,
     request: Request,
-    principal: Principal = Depends(_require_owner),
+    principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> FinancialEntryResponse:
     try:
@@ -319,7 +334,7 @@ async def update_entry_endpoint(
 async def delete_entry_endpoint(
     entry_id: UUID,
     request: Request,
-    principal: Principal = Depends(_require_owner),
+    principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> None:
     try:
@@ -381,7 +396,7 @@ async def dre_endpoint(
 async def commissions_endpoint(
     from_date: date = Query(...),
     to_date: date = Query(...),
-    principal: Principal = Depends(_require_owner),
+    principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> CommissionSummaryResponse:
     _period(from_date, to_date)
@@ -420,7 +435,7 @@ async def my_commission_summary_endpoint(
 async def sales_endpoint(
     from_date: date = Query(...),
     to_date: date = Query(...),
-    principal: Principal = Depends(_require_owner),
+    principal: Principal = Depends(_require_manager),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> SalesResponse:
     _period(from_date, to_date)

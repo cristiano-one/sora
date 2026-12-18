@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  isEmbeddedSignupCompletionEvent,
   isFacebookOrigin,
   parseEmbeddedSignupMessage,
 } from "../lib/whatsapp-signup";
@@ -51,6 +52,20 @@ describe("parseEmbeddedSignupMessage", () => {
     ).toBeNull();
     expect(parseEmbeddedSignupMessage("{invalido")).toBeNull();
     expect(parseEmbeddedSignupMessage(null)).toBeNull();
+  });
+});
+
+describe("isEmbeddedSignupCompletionEvent", () => {
+  it("aceita FINISH e variantes FINISH_* do v4", () => {
+    expect(isEmbeddedSignupCompletionEvent("FINISH")).toBe(true);
+    expect(isEmbeddedSignupCompletionEvent("FINISH_ONLY_WABA")).toBe(true);
+    expect(
+      isEmbeddedSignupCompletionEvent(
+        "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING",
+      ),
+    ).toBe(true);
+    expect(isEmbeddedSignupCompletionEvent("CANCEL")).toBe(false);
+    expect(isEmbeddedSignupCompletionEvent("ERROR")).toBe(false);
   });
 });
 

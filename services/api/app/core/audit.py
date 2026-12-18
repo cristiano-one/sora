@@ -28,6 +28,7 @@ async def record_audit(
     resource_id: UUID | str | None,
     ip_address: str | None,
     details: dict[str, object] | None = None,
+    actor_role: str | None = None,
 ) -> None:
     """Grava o AuditLog (append-only) no tenant atual.
 
@@ -39,7 +40,11 @@ async def record_audit(
         AuditLog(
             tenant_id=tenant_id,
             actor_user_id=actor.user_id if actor is not None else None,
-            actor_role=actor.role.value if actor is not None else "SYSTEM",
+            actor_role=(
+                actor.role.value
+                if actor is not None
+                else (actor_role or "SYSTEM")
+            ),
             action=action,
             resource_type=resource_type,
             resource_id=str(resource_id) if resource_id is not None else None,

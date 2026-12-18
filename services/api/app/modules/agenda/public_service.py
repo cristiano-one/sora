@@ -2,19 +2,26 @@
 
 import re
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from app.api.schemas.agenda import AvailabilityResponse
 from app.api.schemas.payments import PublicPaymentConfirmResponse
 from app.api.schemas.public_booking import (
     MagicLinkResponse,
     PublicAppointmentResponse,
+    PublicClientBenefitsResponse,
     PublicContextResponse,
+    PublicCreditResponse,
     PublicProfessionalResponse,
+    PublicSelfAppointmentResponse,
     PublicServiceResponse,
 )
 from app.api.schemas.subscriptions import PublicSubscriptionResponse
+from app.core.audit import record_audit
 from app.core.config import settings
+from app.core.locks import acquire_lock, release_lock
 from app.core.redis import tenant_key
 from app.db.rls import set_tenant_context
 from app.models import (
@@ -31,9 +38,14 @@ from app.models import (
     UserRole,
 )
 from app.modules.agenda.service import (
+    LOCK_TTL_SECONDS,
+    AgendaBusyError,
+    SlotUnavailableError,
     _as_utc,
     _compute_slots,
     _insert_appointment,
+    _is_overlap_conflict,
+    _lock_key,
     _total_minutes,
     eligible_collaborators,
     expire_pending_deposits,
@@ -41,7 +53,13 @@ from app.modules.agenda.service import (
     resolve_deposit_amount,
     resolve_quota_subscription,
 )
+from app.modules.automations.service import (
+    reschedule_appointment_automations,
+    skip_pending_for_appointment,
+)
+from app.modules.credits.service import list_credits, remaining_amount
 from app.modules.payments.service import (
+    cancel_pending_payments,
     confirm_payment,
     create_payment_intent,
     expire_payment,
@@ -58,6 +76,7 @@ from app.modules.subscriptions.service import (
     get_latest_subscription,
     public_plan_response,
     public_subscription_response,
+    release_quota,
 )
 from app.modules.tenants.settings import (
     DEFAULT_THEME_COLOR,
@@ -65,9 +84,23 @@ from app.modules.tenants.settings import (
 )
 from redis.asyncio import Redis
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 MAGIC_TOKEN_TTL_SECONDS = 20 * 60
+PUBLIC_GENERIC_BLOCKED_MESSAGE = (
+    "Não foi possível concluir a solicitação. Fale com a recepção."
+)
+SELF_ACTIVE_STATUSES = (
+    AppointmentStatus.SCHEDULED,
+    AppointmentStatus.PENDING_DEPOSIT,
+    AppointmentStatus.CONFIRMED,
+)
+SELF_RESCHEDULABLE_STATUSES = (
+    AppointmentStatus.SCHEDULED,
+    AppointmentStatus.CONFIRMED,
+)
+SELF_CANCELLABLE_STATUSES = SELF_ACTIVE_STATUSES
 
 
 class InvalidMagicLinkError(Exception):
@@ -88,6 +121,10 @@ class PublicBookingConflictError(Exception):
 
 class PaymentNotFoundError(Exception):
     """Pagamento inexistente ou de outro cliente."""
+
+
+class PublicAppointmentNotFoundError(Exception):
+    """Agendamento inexistente ou de outro cliente/tenant."""
 
 
 def normalize_phone(value: str) -> str:
@@ -235,6 +272,9 @@ async def get_public_context(
             if tenant_settings is not None
             else DEFAULT_THEME_COLOR
         ),
+        locale=(
+            tenant_settings.locale if tenant_settings is not None else "pt-BR"
+        ),
         services=[
             PublicServiceResponse(
                 id=service.id,
@@ -376,11 +416,24 @@ async def public_create_appointment(
     start = _as_utc(starts_at)
     if start <= datetime.now(UTC):
         raise PublicBookingError("Horário inválido")
+    tz = ZoneInfo(settings.default_tenant_timezone)
+    local_start = start.astimezone(tz)
+    if local_start.second != 0 or local_start.microsecond != 0:
+        raise PublicBookingError("Horário inválido")
+    slot_label = local_start.strftime("%H:%M")
     end = start + timedelta(minutes=_total_minutes(service))
 
     if collaborator_id is None:
         free_professionals: list[User] = []
         for candidate in await _eligible_professionals(session):
+            availability = await _compute_slots(
+                session,
+                collaborator=candidate,
+                service=service,
+                day=local_start.date(),
+            )
+            if slot_label not in availability.available_slots:
+                continue
             if await _professional_is_free(
                 session,
                 collaborator_id=candidate.id,
@@ -389,15 +442,25 @@ async def public_create_appointment(
             ):
                 free_professionals.append(candidate)
         if not free_professionals:
-            raise PublicBookingConflictError(
-                "Horário indisponível. Escolha outro horário."
-            )
+            raise PublicBookingConflictError("Horário indisponível")
         # Em caso de corrida entre dois clientes, o lock Redis e a constraint
         # EXCLUDE do PostgreSQL garantem que apenas um agendamento seja criado;
         # o perdedor recebe 409 e escolhe outro horário. Nunca há sobreposição.
         professional = free_professionals[0]
     else:
         professional = await _public_professional(session, collaborator_id)
+        availability = await _compute_slots(
+            session,
+            collaborator=professional,
+            service=service,
+            day=local_start.date(),
+        )
+        if slot_label not in availability.available_slots:
+            raise PublicBookingConflictError("Horário indisponível")
+
+    name = full_name.strip()
+    if len(name) < 2:
+        raise PublicBookingError("Informe seu nome")
 
     client = await _client_by_phone(session, phone)
     if client is not None and client.is_blocked:
@@ -405,10 +468,8 @@ async def public_create_appointment(
             "Não foi possível concluir o agendamento. Fale com a recepção."
         )
 
+    existing_client_name = client.full_name if client is not None else None
     if client is None:
-        name = full_name.strip()
-        if len(name) < 2:
-            raise PublicBookingError("Informe seu nome")
         client = Client(
             tenant_id=tenant_id,
             full_name=name,
@@ -418,6 +479,11 @@ async def public_create_appointment(
         )
         session.add(client)
         await session.flush()
+    appointment_client_name = (
+        name
+        if existing_client_name is not None and name != existing_client_name
+        else None
+    )
 
     subscription = await resolve_quota_subscription(
         session,
@@ -448,6 +514,7 @@ async def public_create_appointment(
         created_by=None,
         deposit_amount=deposit_amount,
         subscription=subscription,
+        client_name=appointment_client_name,
     )
     payment = await get_payment_for_appointment(session, appointment.id)
     return PublicAppointmentResponse(
@@ -670,4 +737,391 @@ async def public_confirm_mock_payment(
         subscription_status=(
             subscription.status if subscription is not None else None
         ),
+    )
+
+
+async def _load_self_client(
+    session: AsyncSession,
+    redis: Redis,
+    *,
+    slug: str,
+    token: str,
+) -> tuple[UUID, Client]:
+    """Valida o link mágico e garante cliente existente e não bloqueado."""
+    tenant_id, phone = await _validate_magic(
+        session,
+        redis,
+        slug=slug,
+        token=token,
+    )
+    client = await _client_by_phone(session, phone)
+    if client is None:
+        raise PublicAppointmentNotFoundError
+    if client.is_blocked:
+        raise PublicBookingConflictError(PUBLIC_GENERIC_BLOCKED_MESSAGE)
+    return tenant_id, client
+
+
+async def _own_appointment(
+    session: AsyncSession,
+    *,
+    client: Client,
+    appointment_id: UUID,
+) -> Appointment:
+    appointment = await session.get(Appointment, appointment_id)
+    if appointment is None or appointment.client_id != client.id:
+        raise PublicAppointmentNotFoundError
+    return appointment
+
+
+def _self_appointment_response(
+    *,
+    slug: str,
+    appointment: Appointment,
+) -> PublicSelfAppointmentResponse:
+    checkin_url: str | None = None
+    if (
+        appointment.status in SELF_ACTIVE_STATUSES
+        and appointment.checked_in_at is None
+    ):
+        base = settings.public_booking_base_url.rstrip("/")
+        checkin_url = (
+            f"{base}/checkin/{slug}/{appointment.checkin_token}"
+        )
+    return PublicSelfAppointmentResponse(
+        id=appointment.id,
+        service_id=appointment.service_id,
+        service_name=appointment.service.name,
+        collaborator_id=appointment.collaborator_id,
+        collaborator_name=appointment.collaborator.full_name,
+        starts_at=appointment.starts_at,
+        ends_at=appointment.ends_at,
+        status=appointment.status,
+        deposit_amount=appointment.deposit_amount,
+        used_subscription=appointment.subscription_id is not None,
+        checked_in_at=appointment.checked_in_at,
+        checkin_url=checkin_url,
+    )
+
+
+async def public_list_self_appointments(
+    session: AsyncSession,
+    redis: Redis,
+    *,
+    slug: str,
+    token: str,
+) -> list[PublicSelfAppointmentResponse]:
+    """Lista apenas os agendamentos do próprio telefone (futuros + histórico)."""
+    tenant_id, phone = await _validate_magic(
+        session,
+        redis,
+        slug=slug,
+        token=token,
+    )
+    client = await _client_by_phone(session, phone)
+    if client is None or client.is_blocked:
+        return []
+    await expire_pending_deposits(session, tenant_id=tenant_id)
+    appointments = list(
+        (
+            await session.scalars(
+                select(Appointment)
+                .where(Appointment.client_id == client.id)
+                .order_by(Appointment.starts_at.desc())
+                .limit(100)
+            )
+        ).all()
+    )
+    now = datetime.now(UTC)
+    upcoming = sorted(
+        (
+            item
+            for item in appointments
+            if item.status in SELF_ACTIVE_STATUSES and item.ends_at >= now
+        ),
+        key=lambda item: item.starts_at,
+    )
+    upcoming_ids = {item.id for item in upcoming}
+    history = sorted(
+        (item for item in appointments if item.id not in upcoming_ids),
+        key=lambda item: item.starts_at,
+        reverse=True,
+    )[:5]
+    return [
+        _self_appointment_response(slug=slug, appointment=item)
+        for item in [*upcoming, *history]
+    ]
+
+
+async def public_confirm_self_appointment(
+    session: AsyncSession,
+    redis: Redis,
+    *,
+    slug: str,
+    token: str,
+    appointment_id: UUID,
+    ip_address: str | None = None,
+) -> PublicSelfAppointmentResponse:
+    """Confirma o próprio agendamento sem expor regras internas."""
+    tenant_id, client = await _load_self_client(
+        session,
+        redis,
+        slug=slug,
+        token=token,
+    )
+    await expire_pending_deposits(session, tenant_id=tenant_id)
+    appointment = await _own_appointment(
+        session,
+        client=client,
+        appointment_id=appointment_id,
+    )
+    if appointment.starts_at <= datetime.now(UTC):
+        raise PublicBookingConflictError(
+            "Não foi possível confirmar este agendamento."
+        )
+    if appointment.status == AppointmentStatus.CONFIRMED:
+        return _self_appointment_response(slug=slug, appointment=appointment)
+    if appointment.status == AppointmentStatus.PENDING_DEPOSIT:
+        raise PublicBookingConflictError(
+            "Pague o sinal para confirmar este agendamento."
+        )
+    if appointment.status != AppointmentStatus.SCHEDULED:
+        raise PublicBookingConflictError(
+            "Não foi possível confirmar este agendamento."
+        )
+
+    appointment.status = AppointmentStatus.CONFIRMED
+    await session.commit()
+    await set_tenant_context(session, tenant_id)
+    await record_audit(
+        session,
+        tenant_id=tenant_id,
+        actor=None,
+        action="public.appointment.confirm",
+        resource_type="appointment",
+        resource_id=appointment.id,
+        ip_address=ip_address,
+        details={"channel": "magic_link"},
+        actor_role="PUBLIC",
+    )
+    return _self_appointment_response(slug=slug, appointment=appointment)
+
+
+async def public_cancel_self_appointment(
+    session: AsyncSession,
+    redis: Redis,
+    *,
+    slug: str,
+    token: str,
+    appointment_id: UUID,
+    ip_address: str | None = None,
+) -> PublicSelfAppointmentResponse:
+    """Cancela o próprio agendamento liberando horário, cota e automações."""
+    tenant_id, client = await _load_self_client(
+        session,
+        redis,
+        slug=slug,
+        token=token,
+    )
+    await expire_pending_deposits(session, tenant_id=tenant_id)
+    appointment = await _own_appointment(
+        session,
+        client=client,
+        appointment_id=appointment_id,
+    )
+    if appointment.starts_at <= datetime.now(UTC):
+        raise PublicBookingConflictError(
+            "Não foi possível cancelar este agendamento."
+        )
+    if appointment.status == AppointmentStatus.CANCELLED:
+        return _self_appointment_response(slug=slug, appointment=appointment)
+    if appointment.status not in SELF_CANCELLABLE_STATUSES:
+        raise PublicBookingConflictError(
+            "Não foi possível cancelar este agendamento."
+        )
+
+    appointment.status = AppointmentStatus.CANCELLED
+    await release_quota(session, appointment_id=appointment.id)
+    await cancel_pending_payments(session, appointment_id=appointment.id)
+    await session.commit()
+    await set_tenant_context(session, tenant_id)
+    await skip_pending_for_appointment(
+        session,
+        tenant_id=tenant_id,
+        appointment_id=appointment.id,
+    )
+    await record_audit(
+        session,
+        tenant_id=tenant_id,
+        actor=None,
+        action="public.appointment.cancel",
+        resource_type="appointment",
+        resource_id=appointment.id,
+        ip_address=ip_address,
+        details={"channel": "magic_link"},
+        actor_role="PUBLIC",
+    )
+    return _self_appointment_response(slug=slug, appointment=appointment)
+
+
+async def public_reschedule_self_appointment(
+    session: AsyncSession,
+    redis: Redis,
+    *,
+    slug: str,
+    token: str,
+    appointment_id: UUID,
+    starts_at: datetime,
+    ip_address: str | None = None,
+) -> PublicSelfAppointmentResponse:
+    """Reagenda o próprio agendamento com Redis lock + EXCLUDE gist."""
+    tenant_id, client = await _load_self_client(
+        session,
+        redis,
+        slug=slug,
+        token=token,
+    )
+    await expire_pending_deposits(session, tenant_id=tenant_id)
+    appointment = await _own_appointment(
+        session,
+        client=client,
+        appointment_id=appointment_id,
+    )
+    if appointment.status not in SELF_RESCHEDULABLE_STATUSES:
+        raise PublicBookingConflictError(
+            "Não foi possível reagendar este agendamento."
+        )
+
+    start = _as_utc(starts_at)
+    if start <= datetime.now(UTC):
+        raise PublicBookingError("Horário inválido")
+    if start == appointment.starts_at:
+        return _self_appointment_response(slug=slug, appointment=appointment)
+
+    service = await session.get(Service, appointment.service_id)
+    collaborator = await session.get(User, appointment.collaborator_id)
+    if service is None or collaborator is None:
+        raise PublicBookingConflictError(
+            "Não foi possível reagendar este agendamento."
+        )
+    ends_at = start + timedelta(minutes=_total_minutes(service))
+    lock_key = _lock_key(
+        tenant_id=tenant_id,
+        collaborator_id=appointment.collaborator_id,
+        starts_at=start,
+    )
+    lock_token = await acquire_lock(
+        redis,
+        lock_key,
+        ttl_seconds=LOCK_TTL_SECONDS,
+    )
+    if lock_token is None:
+        raise AgendaBusyError
+    try:
+        tz = ZoneInfo(settings.default_tenant_timezone)
+        local_start = start.astimezone(tz)
+        availability = await _compute_slots(
+            session,
+            collaborator=collaborator,
+            service=service,
+            day=local_start.date(),
+            exclude_appointment_id=appointment.id,
+        )
+        if (
+            local_start.second != 0
+            or local_start.microsecond != 0
+            or local_start.strftime("%H:%M") not in availability.available_slots
+        ):
+            raise PublicBookingConflictError(
+                "Horário indisponível. Escolha outro horário."
+            )
+        free = await professional_is_free(
+            session,
+            collaborator_id=appointment.collaborator_id,
+            start=start,
+            end=ends_at,
+            exclude_appointment_id=appointment.id,
+        )
+        if not free:
+            raise PublicBookingConflictError(
+                "Horário indisponível. Escolha outro horário."
+            )
+        appointment.starts_at = start
+        appointment.ends_at = ends_at
+        try:
+            await session.commit()
+        except IntegrityError as exc:
+            await session.rollback()
+            if _is_overlap_conflict(exc):
+                raise SlotUnavailableError from exc
+            raise
+        await set_tenant_context(session, tenant_id)
+        await reschedule_appointment_automations(
+            session,
+            appointment=appointment,
+        )
+        await record_audit(
+            session,
+            tenant_id=tenant_id,
+            actor=None,
+            action="public.appointment.reschedule",
+            resource_type="appointment",
+            resource_id=appointment.id,
+            ip_address=ip_address,
+            details={"channel": "magic_link"},
+            actor_role="PUBLIC",
+        )
+    finally:
+        await release_lock(redis, lock_key, lock_token)
+    return _self_appointment_response(slug=slug, appointment=appointment)
+
+
+async def public_client_benefits(
+    session: AsyncSession,
+    redis: Redis,
+    *,
+    slug: str,
+    token: str,
+) -> PublicClientBenefitsResponse:
+    """Consulta apenas cotas/créditos ativos do próprio cliente."""
+    _, phone = await _validate_magic(
+        session,
+        redis,
+        slug=slug,
+        token=token,
+    )
+    client = await _client_by_phone(session, phone)
+    if client is None or client.is_blocked:
+        return PublicClientBenefitsResponse(subscription=None, credits=[])
+
+    active_subscription = await get_active_subscription(
+        session,
+        client_id=client.id,
+    )
+    today = datetime.now(
+        ZoneInfo(settings.default_tenant_timezone)
+    ).date()
+    credits: list[PublicCreditResponse] = []
+    for credit in await list_credits(session, client_id=client.id):
+        remaining = remaining_amount(credit)
+        if remaining <= Decimal("0") or credit.expires_at < today:
+            continue
+        credits.append(
+            PublicCreditResponse(
+                amount=credit.amount,
+                used_amount=credit.used_amount,
+                remaining_amount=remaining,
+                reason=credit.reason,
+                reference=credit.reference,
+                expires_at=credit.expires_at,
+                is_available=True,
+            )
+        )
+    return PublicClientBenefitsResponse(
+        subscription=(
+            await public_subscription_response(session, active_subscription)
+            if active_subscription is not None
+            else None
+        ),
+        credits=credits,
     )

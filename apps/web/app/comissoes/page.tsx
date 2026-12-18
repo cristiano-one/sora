@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { InfoHint } from "@/components/info-hint";
+import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   deleteCommissionRule,
@@ -42,25 +44,41 @@ function targetId(rule: CommissionRule): string | null {
   return rule.service_id ?? rule.inventory_item_id;
 }
 
+type Translate = (
+  key: string,
+  vars?: Record<string, string | number>,
+  fallback?: string,
+) => string;
+
+function baseLabel(base: string, t: Translate): string {
+  return base === "GROSS" ? t("commission.gross") : t("commission.net");
+}
+
 function itemCommissionLabel(
   percentage: string | null,
   base: string,
+  t: Translate,
 ): string {
   if (!percentage) return "—";
-  return `${percentage}% · ${base}`;
+  return `${percentage}% · ${baseLabel(base, t)}`;
 }
 
-function commissionDefaultLabel(user: UserSummary): string {
-  const products = `produtos: ${
-    user.can_earn_product_commission ? "sim" : "não"
+function commissionDefaultLabel(user: UserSummary, t: Translate): string {
+  const products = `${t("commission.products")}: ${
+    user.can_earn_product_commission ? t("commission.yes") : t("commission.no")
   }`;
   if (!user.commission_percentage) {
-    return `sem padrão próprio (${products})`;
+    return `${t("commission.noDefault")} (${products})`;
   }
-  return `${user.commission_percentage}% · ${user.commission_base} · ${products}`;
+  return `${user.commission_percentage}% · ${baseLabel(
+    user.commission_base,
+    t,
+  )} · ${products}`;
 }
 
 export default function CommissionRulesPage() {
+  const { t } = useI18n();
+  const tRef = useRef(t);
   const [me, setMe] = useState<Me | null>(null);
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [services, setServices] = useState<Service[]>([]);
@@ -89,20 +107,26 @@ export default function CommissionRulesPage() {
         commission: itemCommissionLabel(
           service.commission_percentage,
           service.commission_base,
+          t,
         ),
       }));
     }
     return products.map((product) => ({
       id: product.id,
       name: product.name,
-      price: product.unit_cost,
+      price: product.sale_price,
       cost: product.unit_cost,
       commission: itemCommissionLabel(
         product.commission_percentage,
         product.commission_base,
+        t,
       ),
     }));
-  }, [products, services, targetType]);
+  }, [products, services, targetType, t]);
+
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   const selectedUser = users.find((user) => user.id === selectedUserId) ?? null;
 
@@ -148,7 +172,7 @@ export default function CommissionRulesPage() {
           setError(
             err instanceof ApiError
               ? err.message
-              : "Falha ao carregar as regras de comissão.",
+              : tRef.current("commissions.rulesLoadError"),
           );
         }
       })
@@ -166,7 +190,7 @@ export default function CommissionRulesPage() {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Falha ao carregar as regras do profissional.",
+          : tRef.current("commissions.rulesLoadError"),
       );
     });
   }, [isManager, loadRules]);
@@ -230,10 +254,10 @@ export default function CommissionRulesPage() {
         });
       }
       await loadRules();
-      setNotice("Regras de comissão salvas.");
+      setNotice(t("commissions.savedRules"));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao salvar as regras.",
+        err instanceof ApiError ? err.message : t("commissions.rulesError"),
       );
     } finally {
       setSaving(false);
@@ -250,12 +274,12 @@ export default function CommissionRulesPage() {
         default_commission_base: companyBase,
       });
       setSettings(saved);
-      setNotice("Padrão de comissão da empresa salvo.");
+      setNotice(t("commissions.savedCompany"));
     } catch (err) {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Falha ao salvar o padrão da empresa.",
+          : t("commissions.companyError"),
       );
     } finally {
       setSaving(false);
@@ -267,14 +291,8 @@ export default function CommissionRulesPage() {
       <div className="page">
         <header className="page-header">
           <div>
-            <h1>Regras de comissão</h1>
-            <p>
-              A regra mais específica vence: override do profissional +
-              serviço/produto → padrão do serviço/produto → padrão do
-              profissional → padrão da empresa. Os níveis não somam. Produto
-              só entra na conta quando o profissional está habilitado para
-              comissão de produtos.
-            </p>
+            <h1>{t("commissions.title")}</h1>
+            <p>{t("commissions.subtitle")}</p>
           </div>
         </header>
 
@@ -282,30 +300,33 @@ export default function CommissionRulesPage() {
         {notice ? <p className="public-notice">{notice}</p> : null}
 
         {!isManager && !loading ? (
-          <p className="error">
-            Apenas dono ou administrador pode configurar comissões.
-          </p>
+          <p className="error">{t("settings.restricted")}</p>
         ) : null}
 
         {loading ? (
-          <p className="table-empty">Carregando regras…</p>
+          <p className="table-empty">{t("common.loading")}</p>
         ) : isManager ? (
           <>
             <section className="panel">
               <div className="panel-title">
                 <div>
-                  <h2>Padrão da empresa</h2>
+                  <h2>{t("commissions.companyTitle")}</h2>
                   <span className="muted-small">
-                    Usado somente quando o profissional não tem padrão próprio
-                    nem regra específica.
+                    {t("commissions.companySubtitle")}
                   </span>
                 </div>
               </div>
               <div className="form-grid">
                 <div className="field">
-                  <label htmlFor="company-commission-percentage">
-                    Comissão %
-                  </label>
+                  <div className="field-label-row">
+                    <label htmlFor="company-commission-percentage">
+                      {t("commissions.percent")}
+                    </label>
+                    <InfoHint
+                      text={t("commissions.companyPercentHint")}
+                      label={t("commissions.companyTitle")}
+                    />
+                  </div>
                   <input
                     id="company-commission-percentage"
                     value={companyPercentage}
@@ -317,7 +338,15 @@ export default function CommissionRulesPage() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="company-commission-base">Base</label>
+                  <div className="field-label-row">
+                    <label htmlFor="company-commission-base">
+                      {t("commissions.base")}
+                    </label>
+                    <InfoHint
+                      text={t("commissions.baseHint")}
+                      label={t("commissions.base")}
+                    />
+                  </div>
                   <select
                     id="company-commission-base"
                     value={companyBase}
@@ -325,37 +354,48 @@ export default function CommissionRulesPage() {
                       setCompanyBase(event.target.value as "GROSS" | "NET")
                     }
                   >
-                    <option value="GROSS">Bruto</option>
-                    <option value="NET">Líquido (bruto - custo)</option>
+                    <option value="GROSS">{t("commissions.gross")}</option>
+                    <option value="NET">{t("commissions.net")}</option>
                   </select>
                 </div>
               </div>
-              <button
-                className="button"
-                type="button"
-                onClick={() => void handleSaveCompany()}
-                disabled={saving}
-              >
-                {saving ? "Salvando…" : "Salvar padrão da empresa"}
-              </button>
+              <div className="form-actions">
+                <button
+                  className="button"
+                  type="button"
+                  onClick={() => void handleSaveCompany()}
+                  disabled={saving}
+                >
+                  {saving ? t("common.saving") : t("commissions.saveCompany")}
+                </button>
+              </div>
             </section>
 
             <section className="panel">
               <div className="panel-title">
                 <div>
-                  <h2>Override por profissional</h2>
+                  <h2>{t("commissions.overrideTitle")}</h2>
                   <span className="muted-small">
-                    Deixe em branco para herdar. O padrão do profissional é:{" "}
+                    {t("commissions.overrideSubtitle")}{" "}
                     {selectedUser
-                      ? commissionDefaultLabel(selectedUser)
-                      : "selecione um profissional"}.
+                      ? commissionDefaultLabel(selectedUser, t)
+                      : t("commissions.selectProfessional")}
+                    .
                   </span>
                 </div>
               </div>
 
               <div className="form-grid">
                 <div className="field">
-                  <label htmlFor="commission-user">Profissional</label>
+                  <div className="field-label-row">
+                    <label htmlFor="commission-user">
+                      {t("commissions.professional")}
+                    </label>
+                    <InfoHint
+                      text={t("commissions.professionalHint")}
+                      label={t("commissions.professional")}
+                    />
+                  </div>
                   <select
                     id="commission-user"
                     value={selectedUserId}
@@ -369,46 +409,77 @@ export default function CommissionRulesPage() {
                   </select>
                 </div>
                 <div className="field">
-                  <label>Tipo</label>
-                  <div className="ai-command-actions">
+                  <div className="field-label-row">
+                    <span className="field-label">
+                      {t("commissions.type")}
+                    </span>
+                    <InfoHint
+                      text={t("commissions.typeHint")}
+                      label={t("commissions.type")}
+                    />
+                  </div>
+                  <div
+                    className="segmented-control"
+                    role="group"
+                    aria-label="Tipo de item para a regra de comissão"
+                  >
                     <button
-                      className={`button ${
-                        targetType === "SERVICE" ? "" : "button-ghost"
+                      className={`segment-button ${
+                        targetType === "SERVICE" ? "active" : ""
                       }`}
                       type="button"
+                      aria-pressed={targetType === "SERVICE"}
                       onClick={() => setTargetType("SERVICE")}
                     >
-                      Serviços
+                      {t("commissions.services")}
                     </button>
                     <button
-                      className={`button ${
-                        targetType === "PRODUCT" ? "" : "button-ghost"
+                      className={`segment-button ${
+                        targetType === "PRODUCT" ? "active" : ""
                       }`}
                       type="button"
+                      aria-pressed={targetType === "PRODUCT"}
                       onClick={() => setTargetType("PRODUCT")}
                     >
-                      Produtos
+                      {t("commissions.products")}
                     </button>
                   </div>
                 </div>
               </div>
 
+              <div className="commission-override-help">
+                {t("commissions.overrideHelp")}
+              </div>
+
               {items.length === 0 ? (
                 <p className="table-empty">
-                  Nenhum {targetType === "SERVICE" ? "serviço" : "produto"}{" "}
-                  cadastrado.
+                  {targetType === "SERVICE"
+                    ? t("commissions.noServices")
+                    : t("commissions.noProducts")}
                 </p>
               ) : (
                 <div className="table-wrap">
-                  <table className="table">
+                  <table className="data-table commission-table">
                     <thead>
                       <tr>
-                        <th>Item</th>
-                        <th>Valor</th>
-                        <th>Custo</th>
-                        <th>Padrão do item</th>
-                        <th>% override</th>
-                        <th>Base</th>
+                        <th>{t("commissions.item")}</th>
+                        <th>{t("commissions.value")}</th>
+                        <th>{t("commissions.cost")}</th>
+                        <th>{t("commissions.itemDefault")}</th>
+                        <th>
+                          {t("commissions.override")}
+                          <InfoHint
+                            text={t("commissions.overrideHint")}
+                            label={t("commissions.override")}
+                          />
+                        </th>
+                        <th>
+                          {t("commissions.overrideBase")}
+                          <InfoHint
+                            text={t("commissions.overrideBaseHint")}
+                            label={t("commissions.overrideBase")}
+                          />
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -427,24 +498,32 @@ export default function CommissionRulesPage() {
                             </td>
                             <td>{item.commission}</td>
                             <td>
-                              <input
-                                aria-label={`Percentual de ${item.name}`}
-                                value={state?.percentage ?? ""}
-                                onChange={(event) =>
-                                  updateOverride(
-                                    item.id,
-                                    "percentage",
-                                    event.target.value,
-                                  )
-                                }
-                                inputMode="decimal"
-                                placeholder="herda"
-                              />
+                              <div className="commission-override-input">
+                                <input
+                                  aria-label={`Percentual de override de ${item.name}`}
+                                  value={state?.percentage ?? ""}
+                                  onChange={(event) =>
+                                    updateOverride(
+                                      item.id,
+                                      "percentage",
+                                      event.target.value.replace(",", "."),
+                                    )
+                                  }
+                                  inputMode="decimal"
+                                  placeholder={t("commissions.overridePlaceholder")}
+                                />
+                                <span>%</span>
+                              </div>
                             </td>
                             <td>
                               <select
-                                aria-label={`Base de ${item.name}`}
-                                value={state?.base ?? "GROSS"}
+                                aria-label={`Base do override de ${item.name}`}
+                                value={
+                                  state?.percentage?.trim()
+                                    ? (state?.base ?? "GROSS")
+                                    : ""
+                                }
+                                disabled={!state?.percentage?.trim()}
                                 onChange={(event) =>
                                   updateOverride(
                                     item.id,
@@ -453,8 +532,17 @@ export default function CommissionRulesPage() {
                                   )
                                 }
                               >
-                                <option value="GROSS">Bruto</option>
-                                <option value="NET">Líquido</option>
+                                {!state?.percentage?.trim() ? (
+                                  <option value="">
+                                    {t("commissions.inheritItem")}
+                                  </option>
+                                ) : null}
+                                <option value="GROSS">
+                                  {t("commissions.gross")}
+                                </option>
+                                <option value="NET">
+                                  {t("commissions.net")}
+                                </option>
                               </select>
                             </td>
                           </tr>
@@ -465,14 +553,21 @@ export default function CommissionRulesPage() {
                 </div>
               )}
 
-              <button
-                className="button"
-                type="button"
-                onClick={() => void handleSaveRules()}
-                disabled={saving || !selectedUserId}
-              >
-                {saving ? "Salvando…" : "Salvar overrides"}
-              </button>
+              <div className="commission-save-row">
+                <span className="muted-small">
+                  {t("commissions.saveRowHint")}
+                </span>
+                <button
+                  className="button"
+                  type="button"
+                  onClick={() => void handleSaveRules()}
+                  disabled={saving || !selectedUserId}
+                >
+                  {saving
+                    ? t("common.saving")
+                    : t("commissions.saveOverrides")}
+                </button>
+              </div>
             </section>
           </>
         ) : null}

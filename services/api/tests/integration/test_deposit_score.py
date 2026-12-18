@@ -152,6 +152,7 @@ async def test_owner_reads_and_updates_settings(
         "deposit_score_threshold": None,
         "deposit_amount_low_score": None,
         "theme_primary_color": "#4f46e5",
+        "locale": "pt-BR",
         "agent_name": "Sora",
         "agent_tone": "acolhedor",
         "agent_welcome_message": None,
@@ -161,6 +162,7 @@ async def test_owner_reads_and_updates_settings(
         "agent_upsell": None,
         "ai_provider": "mock",
         "ai_model": "openai/gpt-oss-120b",
+        "ai_fallback_model": None,
         "ai_transcription_model": "whisper-large-v3-turbo",
         "ai_key_configured": False,
         "fiscal_enabled": False,
@@ -172,6 +174,8 @@ async def test_owner_reads_and_updates_settings(
         "tithe_percentage": "10.00",
         "offering_amount": "0.00",
         "birthday_credit_amount": "0.00",
+        "default_commission_percentage": None,
+        "default_commission_base": "GROSS",
     }
 
     updated = await _patch_settings(

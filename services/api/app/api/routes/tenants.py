@@ -7,13 +7,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.schemas.tenants import (
     CurrentTenantResponse,
     OwnerCreatedResponse,
+    TenantAppearanceResponse,
     TenantCreatedResponse,
     TenantCreateRequest,
     TenantSettingsResponse,
     TenantSettingsUpdateRequest,
 )
 from app.core.audit import client_ip, record_audit
-from app.core.auth.dependencies import Principal, get_tenant_session, require_roles
+from app.core.auth.dependencies import (
+    Principal,
+    get_current_principal,
+    get_tenant_session,
+    require_roles,
+)
 from app.db.session import get_session
 from app.models import Tenant, UserRole
 from app.modules.tenants.export import export_tenant_data
@@ -22,7 +28,9 @@ from app.modules.tenants.service import (
     create_tenant_with_owner,
 )
 from app.modules.tenants.settings import (
+    DEFAULT_THEME_COLOR,
     TenantSettingsValidationError,
+    get_tenant_settings,
     get_tenant_settings_response,
     update_tenant_settings,
 )
@@ -96,6 +104,26 @@ async def current_tenant(
         slug=tenant.slug,
         tax_regime=tenant.tax_regime,
         business_profile=tenant.business_profile,
+    )
+
+
+@router.get(
+    "/appearance",
+    response_model=TenantAppearanceResponse,
+    summary="Retorna somente a cor primária do tenant para autenticados",
+)
+async def current_tenant_appearance(
+    principal: Principal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_tenant_session),
+) -> TenantAppearanceResponse:
+    settings = await get_tenant_settings(session, principal.tenant_id)
+    return TenantAppearanceResponse(
+        theme_primary_color=(
+            settings.theme_primary_color
+            if settings is not None
+            else DEFAULT_THEME_COLOR
+        ),
+        locale=(settings.locale if settings is not None else "pt-BR"),
     )
 
 

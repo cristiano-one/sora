@@ -17,6 +17,7 @@ class WhatsAppEmbeddedSignupConfig(BaseModel):
     app_id: str | None
     config_id: str | None
     graph_version: str
+    test_number_enabled: bool = False
 
 
 class WhatsAppConnectionResponse(BaseModel):
@@ -32,6 +33,7 @@ class WhatsAppConnectionResponse(BaseModel):
     registration_error: str | None
     connected_at: datetime | None
     last_error: str | None
+    is_test_connection: bool = False
     embedded_signup: WhatsAppEmbeddedSignupConfig
 
 
@@ -46,3 +48,15 @@ class WhatsAppConnectRequest(BaseModel):
         pattern=r"^[0-9]+$",
     )
     pin: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class WhatsAppTestConnectRequest(BaseModel):
+    """Conexão de homologação com número de teste da Meta (sem Embedded Signup)."""
+
+    phone_number_id: str = Field(
+        min_length=5,
+        max_length=64,
+        pattern=r"^[0-9]+$",
+    )
+    waba_id: str = Field(min_length=5, max_length=64, pattern=r"^[0-9]+$")
+    access_token: str = Field(min_length=10, max_length=4096)

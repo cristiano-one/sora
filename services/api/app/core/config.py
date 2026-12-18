@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     whatsapp_config_id: str = ""
     whatsapp_verify_token: str = ""
     whatsapp_graph_version: str = "v27.0"
+    # Conexão manual de número de teste Meta (homologação); nunca em produção.
+    whatsapp_test_number_enabled: bool = False
     groq_base_url: str = "https://api.groq.com/openai/v1"
     # Timeout padrão de chamadas de chat (o antigo 3.5s causava falsos negativos)
     groq_timeout_seconds: float = 20.0
@@ -64,6 +66,13 @@ class Settings(BaseSettings):
     ai_command_history_summary_max_chars: int = 700
     # Tempo máximo de uma execução do agente (independente do provedor)
     ai_command_timeout_seconds: float = 45.0
+    # Privacidade da SORA IA (pseudonimização reversível / PiiVault)
+    ai_privacy_enabled: bool = True
+    ai_privacy_ttl_seconds: int = 900
+    ai_privacy_ner_mode: str = "off"
+    # Agente de atendimento do WhatsApp (PydanticAI + tools de leitura/link)
+    ai_whatsapp_agent_enabled: bool = True
+    ai_whatsapp_agent_timeout_seconds: float = 8.0
 
     # Infraestrutura (portas do HOST do compose de dev; ver .env.example)
     database_url: str = "postgresql+asyncpg://sora_app:sora_app_dev_only@127.0.0.1:5433/sora"
@@ -99,6 +108,20 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     email_from: str = "noreply@sora.localhost"
+
+    # Workers agendados / fila assíncrona
+    scheduler_interval_seconds: int = 300
+    scheduler_run_once: bool = False
+    scheduler_run_on_start: bool = True
+    scheduler_lock_ttl_seconds: int = 900
+    scheduler_jobs: str = "birthday_credits,automations"
+    worker_queue_name: str = "default"
+    queue_poll_interval_seconds: float = 5.0
+    queue_batch_size: int = 10
+    queue_lock_ttl_seconds: int = 60
+    queue_max_attempts: int = 3
+    queue_dedupe_ttl_seconds: int = 86400
+    queue_run_once: bool = False
 
 
 @lru_cache

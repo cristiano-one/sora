@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { useI18n } from "@/components/i18n-provider";
 import {
   getAccountBalances,
   getAiSummary,
@@ -22,13 +23,8 @@ import { todayInTenant } from "@/lib/agenda";
 import { sumMoney } from "@/lib/finance";
 import { formatPrice } from "@/lib/public";
 
-const ROLE_LABEL: Record<string, string> = {
-  OWNER: "Dono / Gestor",
-  ADMIN: "Administrador",
-  COLLABORATOR: "Colaborador",
-};
-
 export default function DashboardPage() {
+  const { t } = useI18n();
   const today = todayInTenant();
   const monthStart = `${today.slice(0, 7)}-01`;
   const [me, setMe] = useState<Me | null>(null);
@@ -71,7 +67,7 @@ export default function DashboardPage() {
         }
       } catch {
         if (active) {
-          setError("Não foi possível carregar o painel agora.");
+          setError(t("ops.dashboard.loadError"));
         }
       }
     }
@@ -79,7 +75,7 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [monthStart, today]);
+  }, [monthStart, t, today]);
 
   const isManager = me?.role === "OWNER" || me?.role === "ADMIN";
   const isOwner = me?.role === "OWNER";
@@ -97,10 +93,18 @@ export default function DashboardPage() {
         <header className="page-header">
           <div>
             {me ? (
-              <span className="badge">{ROLE_LABEL[me.role] ?? me.role}</span>
+              <span className="badge">
+                {t(`role.${me.role}`, undefined, me.role)}
+              </span>
             ) : null}
-            <h1>Olá, {me ? me.full_name.split(" ")[0] : "bem-vindo"} 👋</h1>
-            <p>Visão geral da clínica, operação e gestão em um só lugar.</p>
+            <h1>
+              {t("ops.dashboard.greeting", {
+                name: me
+                  ? me.full_name.split(" ")[0]
+                  : t("ops.dashboard.welcomeName"),
+              })}
+            </h1>
+            <p>{t("ops.dashboard.subtitle")}</p>
           </div>
         </header>
 
@@ -108,49 +112,68 @@ export default function DashboardPage() {
 
         <section className="stats">
           <article className="stat">
-            <div className="stat-label">Agenda de hoje</div>
+            <div className="stat-label">
+              {t("ops.dashboard.todaySchedule")}
+            </div>
             <div className="stat-value">{appointments.length}</div>
             <div className="stat-note">
-              {pending} em aberto · {completed} concluído(s)
+              {t("ops.dashboard.todayScheduleNote", {
+                pending,
+                completed,
+              })}
             </div>
           </article>
           <article className="stat">
-            <div className="stat-label">Clientes</div>
+            <div className="stat-label">{t("ops.dashboard.clients")}</div>
             <div className="stat-value">{clientsCount ?? "…"}</div>
-            <div className="stat-note">Base ativa da clínica</div>
+            <div className="stat-note">{t("ops.dashboard.clientsNote")}</div>
           </article>
           <article className="stat">
-            <div className="stat-label">Minha comissão</div>
+            <div className="stat-label">
+              {t("ops.dashboard.myCommission")}
+            </div>
             <div className="stat-value">{formatPrice(commission)}</div>
-            <div className="stat-note">Atendimentos concluídos no mês</div>
+            <div className="stat-note">
+              {t("ops.dashboard.myCommissionNote")}
+            </div>
           </article>
           {isManager ? (
             <article className="stat">
-              <div className="stat-label">Conversas SORA IA</div>
+              <div className="stat-label">
+                {t("ops.dashboard.aiConversations")}
+              </div>
               <div className="stat-value">
                 {aiSummary?.open_conversations ?? "…"}
               </div>
               <div className="stat-note">
-                {aiSummary?.messages_today ?? 0} mensagem(ns) hoje
+                {t("ops.dashboard.aiMessagesToday", {
+                  count: aiSummary?.messages_today ?? 0,
+                })}
               </div>
             </article>
           ) : null}
           {isOwner ? (
             <>
               <article className="stat">
-                <div className="stat-label">Entradas no mês</div>
+                <div className="stat-label">
+                  {t("ops.dashboard.monthInflows")}
+                </div>
                 <div className="stat-value">
                   {cashFlow ? formatPrice(cashFlow.inflows) : "…"}
                 </div>
                 <div className="stat-note">
-                  Caixa realizado até {today}
+                  {t("ops.dashboard.monthInflowsNote", { date: today })}
                 </div>
               </article>
               <article className="stat">
-                <div className="stat-label">Saldo em contas</div>
+                <div className="stat-label">
+                  {t("ops.dashboard.accountBalance")}
+                </div>
                 <div className="stat-value">{formatPrice(totalBalance)}</div>
                 <div className="stat-note">
-                  {balances.length} conta(s)/caixa(s)
+                  {t("ops.dashboard.accountBalanceNote", {
+                    count: balances.length,
+                  })}
                 </div>
               </article>
             </>
@@ -159,78 +182,62 @@ export default function DashboardPage() {
 
         <section className="grid">
           <Link href="/agenda" className="panel panel-link">
-            <h2>Agenda</h2>
-            <p>
-              Board do dia, disponibilidade em tempo real e anti-conflito com
-              tag de assinante.
-            </p>
-            <div className="soon">Abrir agenda →</div>
+            <h2>{t("ops.dashboard.cardAgendaTitle")}</h2>
+            <p>{t("ops.dashboard.cardAgendaDesc")}</p>
+            <div className="soon">{t("ops.dashboard.cardAgendaCta")}</div>
           </Link>
           <Link href="/clientes" className="panel panel-link">
-            <h2>Clientes &amp; Score</h2>
-            <p>
-              Cadastro, score confidencial, bloqueio e histórico de
-              relacionamento.
-            </p>
-            <div className="soon">Abrir clientes →</div>
+            <h2>{t("ops.dashboard.cardClientsTitle")}</h2>
+            <p>{t("ops.dashboard.cardClientsDesc")}</p>
+            <div className="soon">{t("ops.dashboard.cardClientsCta")}</div>
           </Link>
           <Link href="/minha-comissao" className="panel panel-link">
-            <h2>Minha comissão</h2>
-            <p>
-              Seus atendimentos concluídos, receita atendida e comissão do
-              período.
-            </p>
-            <div className="soon">Ver comissão →</div>
+            <h2>{t("ops.dashboard.cardCommissionTitle")}</h2>
+            <p>{t("ops.dashboard.cardCommissionDesc")}</p>
+            <div className="soon">{t("ops.dashboard.cardCommissionCta")}</div>
           </Link>
           {isManager ? (
             <>
               <Link href="/catalogo" className="panel panel-link">
-                <h2>Catálogo</h2>
-                <p>
-                  Serviços, pacotes, duração, buffer, custo de insumo e regra de
-                  sinal.
-                </p>
-                <div className="soon">Abrir catálogo →</div>
+                <h2>{t("ops.dashboard.cardCatalogTitle")}</h2>
+                <p>{t("ops.dashboard.cardCatalogDesc")}</p>
+                <div className="soon">{t("ops.dashboard.cardCatalogCta")}</div>
               </Link>
               <Link href="/equipe" className="panel panel-link">
-                <h2>Equipe &amp; Comissões</h2>
-                <p>
-                  Colaboradores, papéis e regras de comissão por atendimento.
-                </p>
-                <div className="soon">Abrir equipe →</div>
+                <h2>{t("ops.dashboard.cardTeamTitle")}</h2>
+                <p>{t("ops.dashboard.cardTeamDesc")}</p>
+                <div className="soon">{t("ops.dashboard.cardTeamCta")}</div>
               </Link>
               <Link href="/assinaturas/assinantes" className="panel panel-link">
-                <h2>Assinaturas</h2>
-                <p>
-                  Clubes de recorrência, cotas e assinantes ativos da clínica.
-                </p>
-                <div className="soon">Abrir assinaturas →</div>
+                <h2>{t("ops.dashboard.cardSubscriptionsTitle")}</h2>
+                <p>{t("ops.dashboard.cardSubscriptionsDesc")}</p>
+                <div className="soon">
+                  {t("ops.dashboard.cardSubscriptionsCta")}
+                </div>
               </Link>
               <Link href="/sora-ia" className="panel panel-link">
-                <h2>SORA IA</h2>
-                <p>
-                  Resumo diário, conversas do WhatsApp e atendimento humano.
-                </p>
-                <div className="soon">Abrir central →</div>
+                <h2>{t("ops.dashboard.cardSoraTitle")}</h2>
+                <p>{t("ops.dashboard.cardSoraDesc")}</p>
+                <div className="soon">{t("ops.dashboard.cardSoraCta")}</div>
               </Link>
               {isOwner ? (
                 <Link
                   href="/financeiro/fluxo-caixa"
                   className="panel panel-link"
                 >
-                  <h2>Financeiro</h2>
-                  <p>
-                    Caixa, DRE por competência, comissões, saldos e exportação.
-                  </p>
-                  <div className="soon">Abrir financeiro →</div>
+                  <h2>{t("ops.dashboard.cardFinanceTitle")}</h2>
+                  <p>{t("ops.dashboard.cardFinanceDesc")}</p>
+                  <div className="soon">
+                    {t("ops.dashboard.cardFinanceCta")}
+                  </div>
                 </Link>
               ) : null}
               <Link href="/configuracoes" className="panel panel-link">
-                <h2>Configurações</h2>
-                <p>
-                  Tema da clínica, score mínimo, sinal e identidade do agente.
-                </p>
-                <div className="soon">Abrir configurações →</div>
+                <h2>{t("ops.dashboard.cardSettingsTitle")}</h2>
+                <p>{t("ops.dashboard.cardSettingsDesc")}</p>
+                <div className="soon">
+                  {t("ops.dashboard.cardSettingsCta")}
+                </div>
               </Link>
             </>
           ) : null}

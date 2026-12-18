@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { useI18n } from "@/components/i18n-provider";
 import {
   SettingsProvider,
   useSettings,
@@ -10,13 +11,14 @@ import {
 
 function SettingsLayoutInner({ children }: { children: ReactNode }) {
   const { me, loading } = useSettings();
+  const { t } = useI18n();
   const isManager = me?.role === "OWNER" || me?.role === "ADMIN";
 
   if (loading || !me) {
     return (
       <AppShell>
         <div className="page">
-          <p className="table-empty">Carregando configurações…</p>
+          <p className="table-empty">{t("settings.loading")}</p>
         </div>
       </AppShell>
     );
@@ -26,9 +28,7 @@ function SettingsLayoutInner({ children }: { children: ReactNode }) {
     return (
       <AppShell>
         <div className="page">
-          <p className="error">
-            Acesso restrito a gestores e administradores.
-          </p>
+          <p className="error">{t("settings.restricted")}</p>
         </div>
       </AppShell>
     );

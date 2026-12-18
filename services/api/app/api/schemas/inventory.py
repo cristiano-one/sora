@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models import (
     CommissionBase,
+    InventoryItemKind,
     StockDocumentType,
     StockMovementType,
     StockPaymentMethod,
@@ -20,6 +21,8 @@ class InventoryItemCreateRequest(BaseModel):
     """Cadastro de insumo."""
 
     name: str = Field(min_length=2, max_length=255)
+    sku: str | None = Field(default=None, max_length=64)
+    kind: InventoryItemKind = InventoryItemKind.SUPPLY
     unit: str = Field(default="un", min_length=1, max_length=20)
     quantity: Decimal = Field(
         default=Decimal("0"),
@@ -39,6 +42,12 @@ class InventoryItemCreateRequest(BaseModel):
         max_digits=12,
         decimal_places=2,
     )
+    sale_price: Decimal | None = Field(
+        default=None,
+        ge=0,
+        max_digits=12,
+        decimal_places=2,
+    )
     commission_percentage: Decimal | None = Field(
         default=None,
         ge=0,
@@ -54,6 +63,8 @@ class InventoryItemUpdateRequest(BaseModel):
     """Atualização parcial de insumo (sem alterar saldo)."""
 
     name: str | None = Field(default=None, min_length=2, max_length=255)
+    sku: str | None = Field(default=None, max_length=64)
+    kind: InventoryItemKind | None = None
     unit: str | None = Field(default=None, min_length=1, max_length=20)
     min_quantity: Decimal | None = Field(
         default=None,
@@ -62,6 +73,12 @@ class InventoryItemUpdateRequest(BaseModel):
         decimal_places=3,
     )
     unit_cost: Decimal | None = Field(
+        default=None,
+        ge=0,
+        max_digits=12,
+        decimal_places=2,
+    )
+    sale_price: Decimal | None = Field(
         default=None,
         ge=0,
         max_digits=12,
@@ -141,15 +158,19 @@ class InventoryItemResponse(BaseModel):
 
     id: UUID
     name: str
+    sku: str | None
+    kind: InventoryItemKind
     unit: str
     quantity: Decimal
     min_quantity: Decimal
     unit_cost: Decimal
+    sale_price: Decimal
     commission_percentage: Decimal | None
     commission_base: CommissionBase
     is_active: bool
     low_stock: bool
     total_value: Decimal
+    margin_percentage: Decimal | None
     created_at: datetime
 
 

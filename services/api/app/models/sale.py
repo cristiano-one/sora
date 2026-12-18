@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
@@ -60,6 +61,12 @@ class Sale(Base):
         CheckConstraint("discount >= 0", name="ck_sales_discount"),
         CheckConstraint("credit_amount >= 0", name="ck_sales_credit_amount"),
         CheckConstraint("total >= 0", name="ck_sales_total"),
+        Index(
+            "ix_sales_tenant_status_closed_at",
+            "tenant_id",
+            "status",
+            "closed_at",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(

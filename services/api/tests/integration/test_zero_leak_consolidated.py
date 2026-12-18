@@ -40,6 +40,7 @@ RLS_TABLES = {
     "automation_runs",
     "fiscal_invoices",
     "tenant_whatsapp_accounts",
+    "commission_rules",
 }
 
 

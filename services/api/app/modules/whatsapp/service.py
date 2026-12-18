@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.crypto import decrypt_text, encrypt_text
 from app.core.whatsapp import WhatsAppCredentials
 from app.integrations.meta_whatsapp import (
@@ -33,6 +34,14 @@ class WhatsAppAlreadyConnectedError(Exception):
 
 class WhatsAppConnectionNotFoundError(Exception):
     """Clínica ainda não possui conexão WhatsApp."""
+
+
+def test_connection_enabled() -> bool:
+    """Conexão com número de teste Meta: homologação/dev apenas."""
+    return (
+        settings.whatsapp_test_number_enabled
+        and settings.app_env.strip().lower() not in {"production", "prod"}
+    )
 
 
 async def resolve_tenant_id_by_phone_number_id(
@@ -154,6 +163,7 @@ async def connect_tenant(
     account.connected_at = now
     account.connected_by = actor_user_id
     account.last_error = None
+    account.is_test_connection = False
 
     try:
         await session.commit()
@@ -163,6 +173,75 @@ async def connect_tenant(
             await unsubscribe_app_from_waba(waba_id, token)
         except MetaWhatsAppError:
             logger.warning("Falha ao desfazer inscrição após conflito de número")
+        raise WhatsAppAlreadyConnectedError from exc
+
+    return account
+
+
+async def connect_test_tenant(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    actor_user_id: UUID,
+    waba_id: str,
+    phone_number_id: str,
+    access_token: str,
+) -> TenantWhatsAppAccount:
+    """Conecta o número de teste da Meta para homologação local.
+
+    Não usa Embedded Signup e não registra o número (o número de teste já é
+    ativo na Cloud API). Valida token/número na Graph API, inscreve o app no
+    WABA e guarda o token cifrado. Nunca usar em produção.
+    """
+    owner_tenant = await resolve_tenant_id_by_phone_number_id(
+        session,
+        phone_number_id,
+    )
+    if owner_tenant is not None and owner_tenant != tenant_id:
+        raise WhatsAppAlreadyConnectedError
+
+    subscribed = False
+    try:
+        await subscribe_app_to_waba(waba_id, access_token)
+        subscribed = True
+        details = await fetch_phone_details(phone_number_id, access_token)
+    except MetaWhatsAppError:
+        if subscribed:
+            try:
+                await unsubscribe_app_from_waba(waba_id, access_token)
+            except MetaWhatsAppError:
+                logger.warning("Falha ao desfazer inscrição de homologação")
+        raise
+
+    now = datetime.now(UTC)
+    account = await session.get(TenantWhatsAppAccount, tenant_id)
+    if account is None:
+        account = TenantWhatsAppAccount(tenant_id=tenant_id)
+        session.add(account)
+    account.status = WhatsAppConnectionStatus.CONNECTED
+    account.waba_id = waba_id
+    account.phone_number_id = phone_number_id
+    account.display_phone_number = details.display_phone_number
+    account.verified_name = details.verified_name
+    account.quality_rating = details.quality_rating
+    account.access_token_encrypted = encrypt_text(access_token)
+    account.registration_status = WhatsAppRegistrationStatus.REGISTERED
+    account.registration_error = None
+    account.registration_pin_encrypted = None
+    account.registered_at = now
+    account.connected_at = now
+    account.connected_by = actor_user_id
+    account.last_error = None
+    account.is_test_connection = True
+
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        try:
+            await unsubscribe_app_from_waba(waba_id, access_token)
+        except MetaWhatsAppError:
+            logger.warning("Falha ao desfazer inscrição de homologação")
         raise WhatsAppAlreadyConnectedError from exc
 
     return account
@@ -202,5 +281,6 @@ async def disconnect_tenant(
     account.connected_at = None
     account.connected_by = None
     account.last_error = None
+    account.is_test_connection = False
     await session.commit()
     return account

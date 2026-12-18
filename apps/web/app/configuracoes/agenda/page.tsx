@@ -2,10 +2,13 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 
+import { useI18n } from "@/components/i18n-provider";
+import { InfoHint } from "@/components/info-hint";
 import { useSettings } from "@/components/settings/settings-context";
 
 export default function AgendaSettingsPage() {
   const { settings, saving, error, notice, save } = useSettings();
+  const { t } = useI18n();
   const [threshold, setThreshold] = useState("");
   const [depositAmount, setDepositAmount] = useState("");
 
@@ -33,7 +36,7 @@ export default function AgendaSettingsPage() {
     return (
       <div className="page">
         <p className={error ? "error" : "table-empty"}>
-          {error ?? "Carregando configurações…"}
+          {error ?? t("settings.loading")}
         </p>
       </div>
     );
@@ -43,11 +46,8 @@ export default function AgendaSettingsPage() {
     <div className="page">
       <header className="page-header">
         <div>
-          <h1>Agenda &amp; score</h1>
-          <p>
-            Regras de sinal para clientes com score baixo. O motivo nunca é
-            revelado ao cliente.
-          </p>
+          <h1>{t("settings.agenda.title")}</h1>
+          <p>{t("settings.agenda.subtitle")}</p>
         </div>
       </header>
 
@@ -56,12 +56,20 @@ export default function AgendaSettingsPage() {
 
       <section className="panel">
         <div className="panel-title">
-          <h2>Sinal por score</h2>
+          <h2>{t("settings.agenda.panelTitle")}</h2>
         </div>
         <form onSubmit={handleSubmit}>
           <div className="form-grid">
             <div className="field">
-              <label htmlFor="score-threshold">Score mínimo</label>
+              <div className="field-label-row">
+                <label htmlFor="score-threshold">
+                  {t("settings.agenda.scoreLabel")}
+                </label>
+                <InfoHint
+                  text={t("settings.agenda.scoreHint")}
+                  label={t("settings.agenda.scoreHelpLabel")}
+                />
+              </div>
               <input
                 id="score-threshold"
                 type="number"
@@ -69,26 +77,31 @@ export default function AgendaSettingsPage() {
                 max={100}
                 value={threshold}
                 onChange={(event) => setThreshold(event.target.value)}
-                placeholder="Ex.: 70"
+                placeholder={t("settings.agenda.scorePlaceholder")}
               />
             </div>
             <div className="field">
-              <label htmlFor="score-deposit">Sinal para score baixo (R$)</label>
+              <div className="field-label-row">
+                <label htmlFor="score-deposit">
+                  {t("settings.agenda.depositLabel")}
+                </label>
+                <InfoHint
+                  text={t("settings.agenda.depositHint")}
+                  label={t("settings.agenda.depositHelpLabel")}
+                />
+              </div>
               <input
                 id="score-deposit"
                 inputMode="decimal"
                 value={depositAmount}
                 onChange={(event) => setDepositAmount(event.target.value)}
-                placeholder="Ex.: 50.00"
+                placeholder={t("settings.agenda.depositPlaceholder")}
               />
             </div>
           </div>
-          <p className="muted-small">
-            Deixe os dois campos vazios para desativar a exigência por score.
-            Serviços com sinal próprio continuam usando a regra do catálogo.
-          </p>
+          <p className="muted-small">{t("settings.agenda.note")}</p>
           <button className="button" type="submit" disabled={saving}>
-            {saving ? "Salvando…" : "Salvar agenda e score"}
+            {saving ? t("common.saving") : t("settings.agenda.save")}
           </button>
         </form>
       </section>

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
+import { useI18n } from "@/components/i18n-provider";
 import { ApiError, createTenant, login } from "@/lib/api";
 import {
   BUSINESS_PROFILES,
@@ -23,6 +24,7 @@ function slugify(value: string): string {
 
 export default function SignupPage() {
   const router = useRouter();
+  const { t } = useI18n();
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [taxRegime, setTaxRegime] = useState<"MEI" | "COMPLETE">("MEI");
@@ -39,7 +41,7 @@ export default function SignupPage() {
     event.preventDefault();
     setError(null);
     if (password !== confirmPassword) {
-      setError("As senhas não conferem.");
+      setError(t("auth.passwordMismatch"));
       return;
     }
     setLoading(true);
@@ -63,12 +65,14 @@ export default function SignupPage() {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Não foi possível criar o negócio.",
+          : t("signup.createError"),
       );
     } finally {
       setLoading(false);
     }
   }
+
+  const selectedProfile = profileOption(businessProfile);
 
   return (
     <main className="shell">
@@ -77,21 +81,18 @@ export default function SignupPage() {
           <span className="brand-mark">S</span>
           <div>
             <div className="brand-name">Sora Studio</div>
-            <div className="brand-tag">Criar minha conta</div>
+            <div className="brand-tag">{t("signup.brandTag")}</div>
           </div>
         </div>
 
-        <h1>Comece agora</h1>
-        <p className="subtitle">
-          Cadastre seu negócio e o usuário dono/gestor. Você escolhe o tipo de
-          negócio e já entra no painel em seguida.
-        </p>
+        <h1>{t("signup.title")}</h1>
+        <p className="subtitle">{t("signup.subtitle")}</p>
 
         {error ? <p className="error">{error}</p> : null}
 
         <form onSubmit={handleSubmit}>
           <div className="field">
-            <label htmlFor="clinic-name">Nome do negócio</label>
+            <label htmlFor="clinic-name">{t("signup.businessName")}</label>
             <input
               id="clinic-name"
               value={name}
@@ -104,19 +105,19 @@ export default function SignupPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="clinic-slug">Slug (URL)</label>
+            <label htmlFor="clinic-slug">{t("signup.slug")}</label>
             <input
               id="clinic-slug"
               value={slug}
               onChange={(event) => setSlug(slugify(event.target.value))}
-              placeholder="minha-clinica"
+              placeholder={t("signup.slugPlaceholder")}
               pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$"
               minLength={3}
               required
             />
           </div>
           <div className="field">
-            <label htmlFor="tax-regime">Regime tributário</label>
+            <label htmlFor="tax-regime">{t("signup.taxRegime")}</label>
             <select
               id="tax-regime"
               value={taxRegime}
@@ -124,12 +125,14 @@ export default function SignupPage() {
                 setTaxRegime(event.target.value as "MEI" | "COMPLETE")
               }
             >
-              <option value="MEI">MEI (simplificado)</option>
-              <option value="COMPLETE">Completo</option>
+              <option value="MEI">{t("signup.taxRegimeMei")}</option>
+              <option value="COMPLETE">{t("signup.taxRegimeComplete")}</option>
             </select>
           </div>
           <div className="field">
-            <label htmlFor="business-profile">Tipo de negócio</label>
+            <label htmlFor="business-profile">
+              {t("signup.businessProfile")}
+            </label>
             <select
               id="business-profile"
               value={businessProfile}
@@ -140,16 +143,24 @@ export default function SignupPage() {
             >
               {BUSINESS_PROFILES.map((profile) => (
                 <option key={profile.value} value={profile.value}>
-                  {profile.label}
+                  {t(
+                    `signup.profile.${profile.value}.label`,
+                    undefined,
+                    profile.label,
+                  )}
                 </option>
               ))}
             </select>
             <p className="muted-small">
-              {profileOption(businessProfile).description}
+              {t(
+                `signup.profile.${selectedProfile.value}.description`,
+                undefined,
+                selectedProfile.description,
+              )}
             </p>
           </div>
           <div className="field">
-            <label htmlFor="owner-name">Seu nome</label>
+            <label htmlFor="owner-name">{t("signup.ownerName")}</label>
             <input
               id="owner-name"
               value={ownerName}
@@ -159,7 +170,7 @@ export default function SignupPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="owner-email">Seu e-mail</label>
+            <label htmlFor="owner-email">{t("signup.ownerEmail")}</label>
             <input
               id="owner-email"
               type="email"
@@ -170,7 +181,7 @@ export default function SignupPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="signup-password">Senha</label>
+            <label htmlFor="signup-password">{t("auth.password")}</label>
             <input
               id="signup-password"
               type="password"
@@ -182,7 +193,9 @@ export default function SignupPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="signup-confirm">Confirmar senha</label>
+            <label htmlFor="signup-confirm">
+              {t("auth.confirmPassword")}
+            </label>
             <input
               id="signup-confirm"
               type="password"
@@ -194,12 +207,13 @@ export default function SignupPage() {
             />
           </div>
           <button className="button" type="submit" disabled={loading}>
-            {loading ? "Criando conta…" : "Criar conta e entrar"}
+            {loading ? t("signup.submitting") : t("signup.submit")}
           </button>
         </form>
 
         <p className="muted-small">
-          Já tem conta? <Link href="/login">Entrar no painel</Link>
+          {t("signup.hasAccount")}{" "}
+          <Link href="/login">{t("auth.loginPanel")}</Link>
         </p>
       </section>
     </main>

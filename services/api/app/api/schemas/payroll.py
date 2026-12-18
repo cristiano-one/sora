@@ -7,7 +7,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.models import FinancialEntryStatus, PayrollKind
+from app.models import (
+    CommissionBase,
+    EmploymentType,
+    FinancialEntryStatus,
+    PayrollKind,
+)
 
 
 class PayrollEntryCreateRequest(BaseModel):
@@ -64,3 +69,59 @@ class PayrollEntryResponse(BaseModel):
     cash_date: date | None
     financial_entry_id: UUID | None
     created_at: datetime
+
+
+class PartnerSummaryResponse(BaseModel):
+    """Resumo de comissão acumulada e repasses de um parceiro/MEI."""
+
+    user_id: UUID
+    full_name: str
+    employment_type: EmploymentType
+    commission_percentage: Decimal | None
+    commission_base: CommissionBase
+    completed_appointments: int
+    completed_sales: int
+    gross_revenue: Decimal
+    commission_accrued: Decimal
+    payouts_paid: Decimal
+    payouts_pending: Decimal
+    balance: Decimal
+
+
+class PartnerStatementPartnerResponse(BaseModel):
+    """Identificação do parceiro no extrato de repasses."""
+
+    id: UUID
+    full_name: str
+    employment_type: EmploymentType
+    commission_percentage: Decimal | None
+    commission_base: CommissionBase
+
+
+class PartnerPayoutResponse(BaseModel):
+    """Linha de repasse no extrato do parceiro."""
+
+    id: UUID
+    description: str
+    amount: Decimal
+    competence_date: date
+    cash_date: date | None
+    status: FinancialEntryStatus
+    financial_entry_id: UUID | None
+
+
+class PartnerStatementResponse(BaseModel):
+    """Extrato de comissões e repasses do parceiro no período."""
+
+    partner: PartnerStatementPartnerResponse
+    from_date: date
+    to_date: date
+    completed_appointments: int
+    completed_sales: int
+    gross_revenue: Decimal
+    commission_accrued: Decimal
+    payouts_paid: Decimal
+    payouts_pending: Decimal
+    balance: Decimal
+    payouts: list[PartnerPayoutResponse]
+    generated_at: datetime

@@ -28,6 +28,8 @@ import {
   type AiCommandConfirmation,
   type AiDraft,
 } from "../api";
+import { useI18n } from "../I18nProvider";
+import type { Locale } from "../i18n";
 import { colors } from "../theme";
 import {
   cleanTextForSpeech,
@@ -58,21 +60,69 @@ type Props = {
   onClose: () => void;
 };
 
-const PHASE_LABEL: Record<VoicePhase, string> = {
-  starting: "Preparando microfone…",
-  listening: "Ouvindo você…",
-  thinking: "Entendendo e consultando…",
-  speaking: "SORA IA falando…",
-  error: "Microfone indisponível",
+const PHASE_LABEL: Record<
+  VoicePhase,
+  { key: string; fallback: string }
+> = {
+  starting: {
+    key: "voice.phase.starting",
+    fallback: "Preparando microfone…",
+  },
+  listening: {
+    key: "voice.phase.listening",
+    fallback: "Ouvindo você…",
+  },
+  thinking: {
+    key: "voice.phase.thinking",
+    fallback: "Entendendo e consultando…",
+  },
+  speaking: {
+    key: "voice.phase.speaking",
+    fallback: "SORA IA falando…",
+  },
+  error: {
+    key: "voice.phase.error",
+    fallback: "Microfone indisponível",
+  },
 };
 
-const PHASE_HINT: Record<VoicePhase, string> = {
-  starting: "Permita o microfone se o sistema pedir.",
-  listening: "Fale naturalmente. Faça uma pausa para eu responder.",
-  thinking: "Só um instante.",
-  speaking: "Toque em “Interromper” para falar por cima.",
-  error: "Feche e tente novamente.",
+const PHASE_HINT: Record<
+  VoicePhase,
+  { key: string; fallback: string }
+> = {
+  starting: {
+    key: "voice.hint.starting",
+    fallback: "Permita o microfone se o sistema pedir.",
+  },
+  listening: {
+    key: "voice.hint.listening",
+    fallback: "Fale naturalmente. Faça uma pausa para eu responder.",
+  },
+  thinking: {
+    key: "voice.hint.thinking",
+    fallback: "Só um instante.",
+  },
+  speaking: {
+    key: "voice.hint.speaking",
+    fallback: "Toque em “Interromper” para falar por cima.",
+  },
+  error: {
+    key: "voice.hint.error",
+    fallback: "Feche e tente novamente.",
+  },
 };
+
+function speechLanguage(locale: Locale): string {
+  if (locale === "en-US") return "en";
+  if (locale === "es-ES") return "es";
+  return Platform.OS === "android" ? "pt" : "pt-BR";
+}
+
+function voiceLanguagePrefix(locale: Locale): string {
+  if (locale === "en-US") return "en";
+  if (locale === "es-ES") return "es";
+  return "pt";
+}
 
 export function VoiceConversationModal({
   visible,
@@ -88,6 +138,7 @@ export function VoiceConversationModal({
   const [phase, setPhase] = useState<VoicePhase>("starting");
   const [error, setError] = useState<string | null>(null);
   const [savingDraft, setSavingDraft] = useState<string | null>(null);
+  const { t, locale } = useI18n();
   const recorder = useAudioRecorder(VOICE_RECORDING_OPTIONS);
 
   const messagesRef = useRef<ChatMessage[]>([]);
@@ -168,12 +219,12 @@ export function VoiceConversationModal({
       console.log("[voz] microfone gravando");
     } catch (err) {
       console.warn("Falha ao iniciar gravação por voz", err);
-      setError("Não foi possível acessar o microfone.");
+      setError(t("voice.micError", "Não foi possível acessar o microfone."));
       updatePhase("error");
     } finally {
       preparingRef.current = false;
     }
-  }, [recorder, updatePhase]);
+  }, [recorder, t, updatePhase]);
 
   const finishSpeech = useCallback(
     async (token: number) => {
@@ -229,7 +280,7 @@ export function VoiceConversationModal({
         }
       }, maxDuration);
       Speech.speak(spoken, {
-        language: Platform.OS === "android" ? "pt" : "pt-BR",
+        language: speechLanguage(locale),
         rate: 1,
         volume: 1,
         useApplicationAudioSession: true,
@@ -247,12 +298,14 @@ export function VoiceConversationModal({
         onError: (error) => {
           console.warn("[voz] TTS erro", error);
           if (token !== ttsTokenRef.current) return;
-          setError("Não foi possível falar a resposta.");
+          setError(
+            t("voice.speakError", "Não foi possível falar a resposta."),
+          );
           void finishSpeech(token);
         },
       });
     },
-    [finishSpeech, stopRecorder, updatePhase],
+    [finishSpeech, locale, stopRecorder, t, updatePhase],
   );
 
   const interruptSpeech = useCallback(async () => {
@@ -287,13 +340,13 @@ export function VoiceConversationModal({
         setError(
           err instanceof ApiError
             ? err.message
-            : "Não foi possível confirmar a ação.",
+            : t("voice.confirmError", "Não foi possível confirmar a ação."),
         );
       } finally {
         setSavingDraft(null);
       }
     },
-    [appendMessage, savingDraft, speak],
+    [appendMessage, savingDraft, speak, t],
   );
 
   const handleUtterance = useCallback(async () => {
@@ -321,8 +374,10 @@ export function VoiceConversationModal({
         if (draftsRef.current.length === 1) {
           await confirmPendingDraft(draftsRef.current[0]);
         } else {
-          const reply =
-            "Tenho mais de uma ação pendente. Confirme na tela para escolher.";
+          const reply = t(
+            "voice.multiplePending",
+            "Tenho mais de uma ação pendente. Confirme na tela para escolher.",
+          );
           appendMessage("assistant", reply);
           await speak(reply);
         }
@@ -344,7 +399,10 @@ export function VoiceConversationModal({
           ? err.message
           : err instanceof Error
             ? err.message
-            : "Não foi possível concluir o turno de voz.",
+            : t(
+                "voice.turnError",
+                "Não foi possível concluir o turno de voz.",
+              ),
       );
       updatePhase("error");
       if (activeRef.current) await startRecording();
@@ -359,6 +417,7 @@ export function VoiceConversationModal({
     speak,
     startRecording,
     stopRecorder,
+    t,
     updatePhase,
   ]);
 
@@ -393,7 +452,12 @@ export function VoiceConversationModal({
       try {
         const permission = await requestRecordingPermissionsAsync();
         if (!permission.granted) {
-          setError("Permita o acesso ao microfone para conversar por voz.");
+          setError(
+            t(
+              "voice.micPermission",
+              "Permita o acesso ao microfone para conversar por voz.",
+            ),
+          );
           updatePhase("error");
           return;
         }
@@ -406,7 +470,9 @@ export function VoiceConversationModal({
       } catch (err) {
         if (!cancelled) {
           console.warn("Falha ao preparar áudio", err);
-          setError("Não foi possível preparar o microfone.");
+          setError(
+            t("voice.micPrepareError", "Não foi possível preparar o microfone."),
+          );
           updatePhase("error");
         }
       }
@@ -428,25 +494,26 @@ export function VoiceConversationModal({
         shouldRouteThroughEarpiece: false,
       });
     };
-  }, [visible, startRecording, stopRecorder, updatePhase]);
+  }, [visible, startRecording, stopRecorder, t, updatePhase]);
 
   useEffect(() => {
     if (!visible) return;
+    const prefix = voiceLanguagePrefix(locale);
     void Speech.getAvailableVoicesAsync()
       .then((voices) => {
-        const pt = voices.filter((voice) =>
-          voice.language.toLowerCase().startsWith("pt"),
+        const matching = voices.filter((voice) =>
+          voice.language.toLowerCase().startsWith(prefix),
         );
         console.log(
-          "[voz] vozes pt:",
-          pt.length,
-          pt.map((voice) => voice.language).slice(0, 5),
+          `[voz] vozes ${prefix}:`,
+          matching.length,
+          matching.map((voice) => voice.language).slice(0, 5),
         );
       })
       .catch(() => {
         console.log("[voz] não foi possível listar vozes");
       });
-  }, [visible]);
+  }, [visible, locale]);
 
   useEffect(() => {
     if (!visible) return;
@@ -517,15 +584,21 @@ export function VoiceConversationModal({
         <StatusBar style="light" />
         <View style={styles.header}>
           <View>
-            <Text style={styles.kicker}>SORA IA · VOZ</Text>
-            <Text style={styles.title}>Conversa por voz</Text>
+            <Text style={styles.kicker}>
+              {t("voice.kicker", "SORA IA · VOZ")}
+            </Text>
+            <Text style={styles.title}>
+              {t("voice.title", "Conversa por voz")}
+            </Text>
           </View>
           <Pressable
             accessibilityRole="button"
             onPress={finish}
             style={styles.endButton}
           >
-            <Text style={styles.endButtonText}>Encerrar</Text>
+            <Text style={styles.endButtonText}>
+              {t("voice.end", "Encerrar")}
+            </Text>
           </Pressable>
         </View>
 
@@ -542,9 +615,13 @@ export function VoiceConversationModal({
             {phase === "thinking" ? (
               <ActivityIndicator color={colors.primarySoft} size="small" />
             ) : null}
-            <Text style={styles.status}>{PHASE_LABEL[phase]}</Text>
+            <Text style={styles.status}>
+              {t(PHASE_LABEL[phase].key, PHASE_LABEL[phase].fallback)}
+            </Text>
           </View>
-          <Text style={styles.hint}>{PHASE_HINT[phase]}</Text>
+          <Text style={styles.hint}>
+            {t(PHASE_HINT[phase].key, PHASE_HINT[phase].fallback)}
+          </Text>
           {phase === "speaking" ? (
             <Pressable
               accessibilityRole="button"
@@ -552,7 +629,7 @@ export function VoiceConversationModal({
               style={styles.interruptButton}
             >
               <Text style={styles.interruptButtonText}>
-                Interromper e falar
+                {t("voice.interrupt", "Interromper e falar")}
               </Text>
             </Pressable>
           ) : null}
@@ -568,8 +645,10 @@ export function VoiceConversationModal({
         >
           {messages.length === 0 ? (
             <Text style={styles.empty}>
-              Fale naturalmente. Quando você fizer uma pausa, a SORA IA
-              responde e continua ouvindo.
+              {t(
+                "voice.empty",
+                "Fale naturalmente. Quando você fizer uma pausa, a SORA IA responde e continua ouvindo.",
+              )}
             </Text>
           ) : (
             messages.map((message) => (
@@ -598,7 +677,9 @@ export function VoiceConversationModal({
 
           {drafts.length > 0 ? (
             <View style={styles.draftCard}>
-              <Text style={styles.draftTitle}>Ação pendente</Text>
+              <Text style={styles.draftTitle}>
+                {t("voice.pendingAction", "Ação pendente")}
+              </Text>
               {drafts.map((draft) => (
                 <View key={draft.id} style={styles.draftItem}>
                   <Text style={styles.draftSummary}>{draft.summary}</Text>
@@ -613,14 +694,17 @@ export function VoiceConversationModal({
                   >
                     <Text style={styles.confirmButtonText}>
                       {savingDraft === draft.id
-                        ? "Confirmando…"
-                        : "Confirmar"}
+                        ? t("voice.confirming", "Confirmando…")
+                        : t("common.confirm", "Confirmar")}
                     </Text>
                   </Pressable>
                 </View>
               ))}
               <Text style={styles.draftHint}>
-                Você também pode dizer “confirma” quando houver uma única ação.
+                {t(
+                  "voice.draftHint",
+                  "Você também pode dizer “confirma” quando houver uma única ação.",
+                )}
               </Text>
             </View>
           ) : null}
@@ -639,7 +723,10 @@ export function VoiceConversationModal({
         </ScrollView>
 
         <Text style={styles.footer}>
-          Ao encerrar, a transcrição desta conversa aparece no chat de texto.
+          {t(
+            "voice.footer",
+            "Ao encerrar, a transcrição desta conversa aparece no chat de texto.",
+          )}
         </Text>
       </View>
     </Modal>

@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -35,15 +36,27 @@ import {
 } from "../api";
 import { VoiceConversationModal } from "../components/VoiceConversationModal";
 import { formatIsoDate, formatTime } from "../format";
-import { colors, ROLE_LABEL } from "../theme";
+import { useI18n } from "../I18nProvider";
+import { interpolate } from "../i18n";
+import { roleLabel, type ThemeColors } from "../theme";
+import { useTheme } from "../ThemeProvider";
 import type { ChatMessage } from "../voice";
 
-const EXAMPLES = [
-  "Qual a agenda de hoje?",
-  "Quais horários livres amanhã para corte?",
-  "Encaixe a Maria amanhã às 15h com o João",
-  "Gere o resumo financeiro do mês",
-];
+const EXAMPLE_KEYS = [
+  { key: "command.exampleAgenda", fallback: "Qual a agenda de hoje?" },
+  {
+    key: "command.exampleSlots",
+    fallback: "Quais horários livres amanhã para corte?",
+  },
+  {
+    key: "command.exampleBook",
+    fallback: "Encaixe a Maria amanhã às 15h com o João",
+  },
+  {
+    key: "command.exampleFinance",
+    fallback: "Gere o resumo financeiro do mês",
+  },
+] as const;
 
 const DICTATION_OPTIONS = {
   ...RecordingPresets.HIGH_QUALITY,
@@ -71,6 +84,9 @@ export function CommandScreen({
   conversationId,
   setConversationId,
 }: CommandScreenProps) {
+  const { colors } = useTheme();
+  const { t, locale } = useI18n();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -98,7 +114,12 @@ export function CommandScreen({
     try {
       const permission = await requestRecordingPermissionsAsync();
       if (!permission.granted) {
-        setError("Permita o acesso ao microfone para ditar comandos.");
+        setError(
+          t(
+            "command.micPermission",
+            "Permita o acesso ao microfone para ditar comandos.",
+          ),
+        );
         return;
       }
       await setAudioModeAsync({
@@ -109,7 +130,9 @@ export function CommandScreen({
       recorder.record();
       setRecording(true);
     } catch {
-      setError("Não foi possível iniciar a gravação.");
+      setError(
+        t("command.recordStartError", "Não foi possível iniciar a gravação."),
+      );
     }
   }
 
@@ -120,7 +143,12 @@ export function CommandScreen({
       setRecording(false);
       const uri = recorder.uri;
       if (!uri) {
-        setError("Não foi possível obter o áudio gravado.");
+        setError(
+          t(
+            "command.recordMissingAudio",
+            "Não foi possível obter o áudio gravado.",
+          ),
+        );
         return;
       }
       setTranscribing(true);
@@ -139,7 +167,10 @@ export function CommandScreen({
             ? err.message
             : err instanceof Error
               ? err.message
-              : "Não foi possível transcrever o áudio.",
+              : t(
+                  "command.transcribeError",
+                  "Não foi possível transcrever o áudio.",
+                ),
         );
       } finally {
         setTranscribing(false);
@@ -150,7 +181,12 @@ export function CommandScreen({
       }
     } catch {
       setRecording(false);
-      setError("Não foi possível finalizar a gravação.");
+      setError(
+        t(
+          "command.recordStopError",
+          "Não foi possível finalizar a gravação.",
+        ),
+      );
     }
   }
 
@@ -215,7 +251,7 @@ export function CommandScreen({
       setError(
         err instanceof ApiError
           ? err.message
-          : "Não foi possível executar o comando.",
+          : t("command.sendError", "Não foi possível executar o comando."),
       );
     } finally {
       setBusy(false);
@@ -234,7 +270,7 @@ export function CommandScreen({
       setError(
         err instanceof ApiError
           ? err.message
-          : "Não foi possível confirmar a ação.",
+          : t("command.confirmError", "Não foi possível confirmar a ação."),
       );
     } finally {
       setBusy(false);
@@ -280,9 +316,11 @@ export function CommandScreen({
               <Text style={styles.brandMarkText}>S</Text>
             </View>
             <View>
-              <Text style={styles.title}>SORA IA</Text>
+              <Text style={styles.title}>
+                {t("brand.name", "SORA IA")}
+              </Text>
               <Text style={styles.role}>
-                {ROLE_LABEL[me.role] ?? me.role}
+                {roleLabel(me.role, locale)}
               </Text>
             </View>
           </View>
@@ -290,7 +328,10 @@ export function CommandScreen({
         <View style={styles.headerActions}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Abrir conversa por voz"
+            accessibilityLabel={t(
+              "command.openVoice",
+              "Abrir conversa por voz",
+            )}
             onPress={() => setVoiceOpen(true)}
             disabled={voiceBusy}
             style={[
@@ -299,11 +340,16 @@ export function CommandScreen({
             ]}
           >
             <Text style={styles.voicePillIcon}>🎧</Text>
-            <Text style={styles.voicePillText}>Voz</Text>
+            <Text style={styles.voicePillText}>
+              {t("command.voice", "Voz")}
+            </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Nova conversa"
+            accessibilityLabel={t(
+              "command.newConversation",
+              "Nova conversa",
+            )}
             onPress={startNewConversation}
             disabled={voiceBusy}
             style={[styles.newChatButton, voiceBusy && styles.disabled]}
@@ -327,27 +373,34 @@ export function CommandScreen({
             <View style={styles.emptyMark}>
               <Text style={styles.emptyMarkText}>S</Text>
             </View>
-            <Text style={styles.emptyTitle}>Como posso ajudar?</Text>
+            <Text style={styles.emptyTitle}>
+              {t("command.emptyTitle", "Como posso ajudar?")}
+            </Text>
             <Text style={styles.emptySubtitle}>
-              Pergunte sobre agenda, clientes, serviços, caixa ou comissões.
-              Você também pode ditar ou conversar por voz.
+              {t(
+                "command.emptySubtitle",
+                "Pergunte sobre agenda, clientes, serviços, caixa ou comissões. Você também pode ditar ou conversar por voz.",
+              )}
             </Text>
             <View style={styles.suggestions}>
-              {EXAMPLES.map((example) => (
-                <Pressable
-                  key={example}
-                  accessibilityRole="button"
-                  disabled={busy || transcribing}
-                  onPress={() => void handleSend(example)}
-                  style={[
-                    styles.suggestion,
-                    (busy || transcribing) && styles.disabled,
-                  ]}
-                >
-                  <Text style={styles.suggestionText}>{example}</Text>
-                  <Text style={styles.suggestionArrow}>↗</Text>
-                </Pressable>
-              ))}
+              {EXAMPLE_KEYS.map(({ key, fallback }) => {
+                const example = t(key, fallback);
+                return (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="button"
+                    disabled={busy || transcribing}
+                    onPress={() => void handleSend(example)}
+                    style={[
+                      styles.suggestion,
+                      (busy || transcribing) && styles.disabled,
+                    ]}
+                  >
+                    <Text style={styles.suggestionText}>{example}</Text>
+                    <Text style={styles.suggestionArrow}>↗</Text>
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
         ) : (
@@ -364,7 +417,9 @@ export function CommandScreen({
                   <Text style={styles.assistantAvatarText}>S</Text>
                 </View>
                 <View style={styles.assistantContent}>
-                  <Text style={styles.assistantLabel}>SORA IA</Text>
+                  <Text style={styles.assistantLabel}>
+                    {t("brand.name", "SORA IA")}
+                  </Text>
                   {message.text.split(/\n{2,}/).map((paragraph, index) => (
                     <Text
                       key={index}
@@ -384,7 +439,9 @@ export function CommandScreen({
 
         {drafts.length > 0 ? (
           <View style={styles.draftCard}>
-            <Text style={styles.draftTitle}>Ação pendente</Text>
+            <Text style={styles.draftTitle}>
+              {t("command.pendingAction", "Ação pendente")}
+            </Text>
             {drafts.map((draft) => (
               <View key={draft.id} style={styles.draftItem}>
                 <Text style={styles.draftSummary}>{draft.summary}</Text>
@@ -394,7 +451,9 @@ export function CommandScreen({
                   disabled={busy}
                   style={[styles.confirmButton, busy && styles.disabled]}
                 >
-                  <Text style={styles.confirmButtonText}>Confirmar</Text>
+                  <Text style={styles.confirmButtonText}>
+                    {t("common.confirm", "Confirmar")}
+                  </Text>
                 </Pressable>
               </View>
             ))}
@@ -424,8 +483,13 @@ export function CommandScreen({
               {confirmation.collaborator_name}
             </Text>
             <Text style={styles.confirmationDetail}>
-              {formatIsoDate(confirmation.starts_at)} às{" "}
-              {formatTime(confirmation.starts_at)}
+              {interpolate(
+                t("command.confirmationAt", "{date} às {time}"),
+                {
+                  date: formatIsoDate(confirmation.starts_at),
+                  time: formatTime(confirmation.starts_at),
+                },
+              )}
             </Text>
           </View>
         ) : null}
@@ -442,29 +506,44 @@ export function CommandScreen({
           <View style={styles.statusRow}>
             <View style={styles.recordingDot} />
             <Text style={styles.statusText}>
-              Gravando… toque no microfone para parar.
+              {t(
+                "command.recording",
+                "Gravando… toque no microfone para parar.",
+              )}
             </Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Cancelar gravação"
+              accessibilityLabel={t(
+                "command.cancelRecording",
+                "Cancelar gravação",
+              )}
               onPress={() => void cancelDictation()}
               style={styles.cancelDictation}
             >
-              <Text style={styles.cancelDictationText}>Cancelar</Text>
+              <Text style={styles.cancelDictationText}>
+                {t("common.cancel", "Cancelar")}
+              </Text>
             </Pressable>
           </View>
         ) : null}
         {transcribing ? (
           <View style={styles.statusRow}>
-            <ActivityIndicator size="small" color={colors.primary} />
-            <Text style={styles.statusText}>Transcrevendo o áudio…</Text>
+            <ActivityIndicator size="small" color={colors.primaryText} />
+            <Text style={styles.statusText}>
+              {t("command.transcribing", "Transcrevendo o áudio…")}
+            </Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Descartar transcrição"
+              accessibilityLabel={t(
+                "command.discardTranscription",
+                "Descartar transcrição",
+              )}
               onPress={() => void cancelDictation()}
               style={styles.cancelDictation}
             >
-              <Text style={styles.cancelDictationText}>Cancelar</Text>
+              <Text style={styles.cancelDictationText}>
+                {t("common.cancel", "Cancelar")}
+              </Text>
             </Pressable>
           </View>
         ) : null}
@@ -474,7 +553,10 @@ export function CommandScreen({
             style={styles.input}
             value={text}
             onChangeText={setText}
-            placeholder="Pergunte à SORA IA…"
+            placeholder={t(
+              "command.inputPlaceholder",
+              "Pergunte à SORA IA…",
+            )}
             placeholderTextColor={colors.muted}
             multiline
             maxLength={2000}
@@ -483,7 +565,9 @@ export function CommandScreen({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
-              recording ? "Parar ditado" : "Ditar comando por voz"
+              recording
+                ? t("command.stopDictation", "Parar ditado")
+                : t("command.dictate", "Ditar comando por voz")
             }
             onPress={recording ? stopDictation : startDictation}
             disabled={busy || transcribing}
@@ -494,20 +578,20 @@ export function CommandScreen({
             ]}
           >
             {transcribing ? (
-              <ActivityIndicator color={colors.primary} size="small" />
+              <ActivityIndicator color={colors.primaryText} size="small" />
             ) : (
               <Text style={styles.micIcon}>{recording ? "■" : "🎙️"}</Text>
             )}
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Enviar comando"
+            accessibilityLabel={t("command.sendCommand", "Enviar comando")}
             onPress={() => void handleSend()}
             disabled={!canSend}
             style={[styles.sendButton, !canSend && styles.sendButtonDisabled]}
           >
             {busy ? (
-              <ActivityIndicator color="#ffffff" size="small" />
+              <ActivityIndicator color={colors.onPrimary} size="small" />
             ) : (
               <Text style={styles.sendIcon}>↑</Text>
             )}
@@ -515,8 +599,10 @@ export function CommandScreen({
         </View>
 
         <Text style={styles.footerHint}>
-          Microfone = ditar e enviar. Use Cancelar para descartar o áudio. 🎧
-          Voz = conversa em tempo real.
+          {t(
+            "command.footerHint",
+            "Microfone = ditar e enviar. Use Cancelar para descartar o áudio. 🎧 Voz = conversa em tempo real.",
+          )}
         </Text>
       </View>
 
@@ -533,10 +619,11 @@ export function CommandScreen({
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: "#ffffff",
+    backgroundColor: colors.surface,
   },
   header: {
     flexDirection: "row",
@@ -546,9 +633,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingTop: 10,
     paddingBottom: 12,
-    borderBottomColor: "#eef2f7",
+    borderBottomColor: colors.divider,
     borderBottomWidth: 1,
-    backgroundColor: "#ffffff",
+    backgroundColor: colors.surface,
   },
   headerTitle: {
     flex: 1,
@@ -567,7 +654,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   brandMarkText: {
-    color: "#ffffff",
+    color: colors.onPrimary,
     fontSize: 17,
     fontWeight: "800",
   },
@@ -603,7 +690,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   voicePillText: {
-    color: colors.primary,
+    color: colors.primaryText,
     fontSize: 12,
     fontWeight: "700",
   },
@@ -613,7 +700,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#f1f5f9",
+    backgroundColor: colors.neutralSoft,
   },
   newChatIcon: {
     color: colors.text,
@@ -623,7 +710,7 @@ const styles = StyleSheet.create({
   },
   chat: {
     flex: 1,
-    backgroundColor: "#ffffff",
+    backgroundColor: colors.surface,
   },
   chatContent: {
     paddingHorizontal: 16,
@@ -646,7 +733,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   emptyMarkText: {
-    color: colors.primary,
+    color: colors.primaryText,
     fontSize: 25,
     fontWeight: "800",
   },
@@ -677,7 +764,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderWidth: 1,
     borderRadius: 14,
-    backgroundColor: "#ffffff",
+    backgroundColor: colors.surface,
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
@@ -688,7 +775,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   suggestionArrow: {
-    color: colors.primary,
+    color: colors.primaryText,
     fontSize: 15,
     fontWeight: "700",
   },
@@ -704,7 +791,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   userText: {
-    color: "#ffffff",
+    color: colors.onPrimary,
     fontSize: 14,
     lineHeight: 20,
   },
@@ -723,7 +810,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   assistantAvatarText: {
-    color: colors.primary,
+    color: colors.primaryText,
     fontSize: 13,
     fontWeight: "800",
   },
@@ -747,16 +834,16 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   draftCard: {
-    borderColor: "#c7d2fe",
+    borderColor: colors.primaryBorder,
     borderWidth: 1,
     borderRadius: 14,
-    backgroundColor: "#eef2ff",
+    backgroundColor: colors.primarySoft,
     padding: 12,
     gap: 10,
     marginLeft: 38,
   },
   draftTitle: {
-    color: colors.primary,
+    color: colors.primaryText,
     fontSize: 10,
     fontWeight: "800",
     letterSpacing: 0.8,
@@ -777,21 +864,21 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   confirmButtonText: {
-    color: "#ffffff",
+    color: colors.onPrimary,
     fontSize: 12,
     fontWeight: "700",
   },
   confirmationCard: {
-    borderColor: "#bbf7d0",
+    borderColor: colors.successBorder,
     borderWidth: 1,
     borderRadius: 14,
-    backgroundColor: "#f0fdf4",
+    backgroundColor: colors.successSoftAlt,
     padding: 12,
     marginLeft: 38,
   },
   confirmationCardCancelled: {
-    borderColor: "#fecaca",
-    backgroundColor: "#fef2f2",
+    borderColor: colors.dangerBorder,
+    backgroundColor: colors.dangerSoft,
   },
   confirmationTitle: {
     color: colors.success,
@@ -809,15 +896,15 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   composerArea: {
-    borderTopColor: "#eef2f7",
+    borderTopColor: colors.divider,
     borderTopWidth: 1,
-    backgroundColor: "#ffffff",
+    backgroundColor: colors.surface,
     paddingHorizontal: 12,
     paddingTop: 8,
     paddingBottom: 8,
   },
   errorCard: {
-    backgroundColor: "#fef2f2",
+    backgroundColor: colors.dangerSoft,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8,
@@ -851,7 +938,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
-    backgroundColor: "#fef2f2",
+    backgroundColor: colors.dangerSoft,
   },
   cancelDictationText: {
     color: colors.danger,
@@ -865,7 +952,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderWidth: 1,
     borderRadius: 22,
-    backgroundColor: "#f8fafc",
+    backgroundColor: colors.inputBg,
     paddingLeft: 14,
     paddingRight: 6,
     paddingVertical: 6,
@@ -890,7 +977,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primarySoft,
   },
   micButtonActive: {
-    backgroundColor: "#fee2e2",
+    backgroundColor: colors.dangerStrong,
   },
   micIcon: {
     fontSize: 16,
@@ -904,10 +991,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   sendButtonDisabled: {
-    backgroundColor: "#cbd5e1",
+    backgroundColor: colors.disabledBg,
   },
   sendIcon: {
-    color: "#ffffff",
+    color: colors.onPrimary,
     fontSize: 20,
     fontWeight: "800",
     marginTop: -2,
@@ -922,4 +1009,5 @@ const styles = StyleSheet.create({
   disabled: {
     opacity: 0.55,
   },
-});
+  });
+}
