@@ -41,7 +41,7 @@ feature/* ──PR──> develop ──PR──> main
 | Bootstrap do servidor | `infra/scripts/bootstrap-server.sh` |
 | Deploy (dev/CLI) | `infra/scripts/deploy.sh` |
 | Troca de domínio (DNS + rollback) | `infra/scripts/change-domain.sh` |
-| Backup / Restore | `infra/scripts/backup-postgres.sh`, `restore-postgres.sh` |
+| Backup / Restore | `infra/scripts/backup.sh`, `restore.sh`, `test-restore.sh`, `backup-postgres.sh` |
 | CI/CD | `.github/workflows/pipeline.yml` |
 
 > **Supply chain:** as actions usam tags de major (`@v4`). Para produção rígida, fixe cada action em um commit SHA.
@@ -376,30 +376,60 @@ IMAGE_TAG=develop ./infra/scripts/deploy.sh
 
 ## 9. Backup e Restore
 
+A estratégia de backup **100% dos dados** (base + storage + segredos) está
+documentada em [`docs/plan/backup.md`](../docs/plan/backup.md). Resumo:
+
+| Script | Ação |
+| :--- | :--- |
+| `infra/scripts/backup.sh` | Backup completo: dump + storage + restic offsite + retenção + check |
+| `infra/scripts/backup-postgres.sh` | Dump **só da base** (uso manual) |
+| `infra/scripts/backup-package.sh` | Gera pacote `.tar` portátil (base + storage) no servidor |
+| `infra/scripts/backup-to-local.sh` | Baixa o pacote para a máquina local via SSH (com SHA-256) |
+| `infra/scripts/restore-package.sh` | Restaura um pacote `.tar` no servidor (`--neutralize` opcional) |
+| `infra/scripts/restore-from-local.sh` | Envia um pacote local e restaura no nó via SSH |
+| `infra/scripts/sanitize-db.py` | Anonimiza/apaga PII para homologação |
+| `infra/scripts/restore.sh` | Restore guiado (base + storage) a partir do restic |
+| `infra/scripts/test-restore.sh` | Teste mensal de restore num PostgreSQL efêmero |
+
+### Pré-requisitos
+
+- `restic` e `rclone` instalados (o `bootstrap-server.sh` instala).
+- `/root/.restic-env` (chmod 600) com `RESTIC_REPOSITORY`, `RESTIC_PASSWORD` e
+  as credenciais S3 do bucket de backup — veja `infra/scripts/restic-env.example`.
+
+```bash
+sudo install -m 600 infra/scripts/restic-env.example /root/.restic-env
+sudo nano /root/.restic-env
+source /root/.restic-env && restic init   # uma única vez
+```
+
 ### Backup manual
 
 ```bash
-./infra/scripts/backup-postgres.sh
+sudo -i ./infra/scripts/backup.sh
 ```
 
-- Gera `backups/postgres/sora-AAAAMMDD-HHMMSS.dump` (formato custom).
-- Valida o dump com `pg_restore --list`.
-- Retenção de **7 dias** (`RETENTION_DAYS`).
-- Opcional: envie para fora do servidor com `rclone`:
+- Dump validado (`pg_restore --list`) em `backups/postgres/sora-<ts>.dump`.
+- Snapshot do bucket de storage (prontuários/anexos) via `rclone sync`.
+- Snapshot restic (criptografado) de dump + storage + `.env` + compose + init SQL.
+- Retenção: 7 diários / 4 semanais / 6 mensais; `restic check` aos domingos.
+- Alerta de falha via `BACKUP_WEBHOOK_ALERT_URL` e ping do `BACKUP_HEALTHCHECK_URL`.
 
-```bash
-BACKUP_RCLONE_REMOTE="r2:sora-backups/postgres" ./infra/scripts/backup-postgres.sh
-```
-
-> **Backup que nunca foi restaurado não é backup.** Teste o restore periodicamente.
+O cron diário (03:15) é instalado pelo bootstrap e roda `backup.sh` como root.
 
 ### Restore
 
 ```bash
-./infra/scripts/restore-postgres.sh backups/postgres/sora-20260101-031500.dump
+sudo -i ./infra/scripts/restore.sh            # último snapshot
+sudo -i ./infra/scripts/restore.sh <snapshot> # snapshot específico
 ```
 
-Exige digitar `RESTAURAR`. Após o restore, rode `alembic upgrade head`.
+Faz dump de segurança do estado atual, para os serviços de aplicação, recria a
+base, restaura o storage e sobe tudo de volta. Exige digitar `RESTAURAR`.
+
+> **Backup que nunca foi restaurado não é backup.** Agende o teste mensal
+> (`test-restore.sh`) e siga o runbook de disaster recovery em
+> [`docs/plan/backup.md`](../docs/plan/backup.md).
 
 > Em produção via Portainer, o backup roda no servidor (cron) ou manualmente via SSH.
 

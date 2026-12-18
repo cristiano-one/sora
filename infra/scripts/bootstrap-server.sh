@@ -89,7 +89,8 @@ log "Instalando pacotes básicos..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 apt-get install -y --no-install-recommends \
-  adduser ca-certificates curl gnupg git openssl sudo ufw fail2ban unattended-upgrades
+  adduser ca-certificates curl gnupg git openssl sudo ufw fail2ban unattended-upgrades \
+  rclone bzip2
 
 # ------------------------------------------------------------------------------
 # Swap e Tuning de Kernel (evita OOM em VPS e otimiza Redis/PostgreSQL)
@@ -151,6 +152,26 @@ fi
 
 systemctl enable --now docker
 usermod -aG docker "$DEPLOY_USER"
+
+# ------------------------------------------------------------------------------
+# restic (release oficial — o pacote do apt costuma ser antigo demais)
+# ------------------------------------------------------------------------------
+RESTIC_VERSION="${RESTIC_VERSION:-0.17.3}"
+if ! command -v restic >/dev/null 2>&1; then
+  log "Instalando restic $RESTIC_VERSION (release oficial)..."
+  arch="$(dpkg --print-architecture)"
+  case "$arch" in
+    amd64) restic_arch="amd64" ;;
+    arm64) restic_arch="arm64" ;;
+    *) die "arquitetura $arch não suportada para instalação do restic." ;;
+  esac
+  curl -fsSL \
+    "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_${restic_arch}.bz2" \
+    -o /tmp/restic.bz2
+  bzip2 -d -f /tmp/restic.bz2
+  install -m 0755 /tmp/restic /usr/local/bin/restic
+  rm -f /tmp/restic
+fi
 
 # ------------------------------------------------------------------------------
 # Firewall (apenas SSH, HTTP e HTTPS)
@@ -302,12 +323,22 @@ SMTP_PASSWORD=
 EMAIL_FROM=noreply@$DOMAIN
 SENTRY_DSN=
 BACKUP_WEBHOOK_ALERT_URL=
+BACKUP_HEALTHCHECK_URL=
 EOF
 
   install -m 600 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$ENV_TMP" "$ENV_PATH"
   rm -f "$ENV_TMP"
   unset PG_PASS PG_APP_PASS REDIS_PASS JWT_SECRET APP_SECRET ENC_KEY WEBHOOK_SECRET VERIFY_TOKEN
   log "Segredos gravados em $ENV_PATH (chmod 600). Valores não exibidos."
+fi
+
+# ------------------------------------------------------------------------------
+# Credenciais do backup offsite (restic) — template, preencher à mão
+# ------------------------------------------------------------------------------
+RESTIC_ENV="/root/.restic-env"
+if [ ! -f "$RESTIC_ENV" ]; then
+  log "Preparando $RESTIC_ENV (template — preencha antes do 1º backup)."
+  install -m 600 "$DEPLOY_PATH/infra/scripts/restic-env.example" "$RESTIC_ENV"
 fi
 
 # ------------------------------------------------------------------------------
@@ -318,7 +349,7 @@ if [ "$ENABLE_BACKUP_CRON" -eq 1 ]; then
   cat > /etc/cron.d/sora-backup <<EOF
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-15 3 * * * $DEPLOY_USER cd $DEPLOY_PATH && ./infra/scripts/backup-postgres.sh >> /var/log/sora-backup.log 2>&1
+15 3 * * * root cd $DEPLOY_PATH && ./infra/scripts/backup.sh >> /var/log/sora-backup.log 2>&1
 EOF
   chmod 644 /etc/cron.d/sora-backup
 fi
@@ -355,6 +386,10 @@ cat <<EOF
 
  4. Primeiro deploy:
       sudo -u $DEPLOY_USER bash $DEPLOY_PATH/infra/scripts/deploy.sh
+
+ 5. Backup offsite (restic):
+      preencha /root/.restic-env e rode: restic init
+      depois teste: sudo -i $DEPLOY_PATH/infra/scripts/backup.sh
 
  Observação: o usuário $DEPLOY_USER precisa reconectar para usar o Docker
  sem sudo (grupo docker).
