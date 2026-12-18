@@ -46,6 +46,7 @@ cd "$SORA_ROOT"
 
 HOSTNAME_TAG="$(hostname -s 2>/dev/null || echo 'sora-server')"
 BACKUP_DIR="${BACKUP_DIR:-$SORA_ROOT/backups}"
+install -d -m 700 "$BACKUP_DIR"
 
 DB_NAME="$(env_get POSTGRES_DB)"
 DB_USER="$(env_get POSTGRES_USER)"

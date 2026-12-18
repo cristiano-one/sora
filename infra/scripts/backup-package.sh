@@ -53,7 +53,7 @@ trap cleanup_stage EXIT
 HOSTNAME_TAG="$(hostname -s 2>/dev/null || echo 'sora-server')"
 
 log "== pg_dump =="
-compose exec -T postgres sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
+compose exec -T postgres pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc \
   > "$STAGE/sora-$TS.dump.tmp"
 mv "$STAGE/sora-$TS.dump.tmp" "$STAGE/sora-$TS.dump"
 chmod 600 "$STAGE/sora-$TS.dump"

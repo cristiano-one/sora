@@ -35,6 +35,9 @@ do dump/storage e do cenário — ver §6).
 | `infra/scripts/backup-postgres.sh` | Primitive de dump **só da base** (mantido para uso manual) |
 | `infra/scripts/backup-package.sh` | Gera pacote `.tar` portátil (base + storage + manifest) no servidor |
 | `infra/scripts/backup-to-local.sh` | Baixa o pacote para a máquina local via SSH com SHA-256 |
+| `infra/scripts/restore-package.sh` | Restaura um pacote `.tar` no servidor (opcional `--neutralize`) |
+| `infra/scripts/restore-from-local.sh` | Envia um pacote local e restaura no nó via SSH |
+| `infra/scripts/sanitize-db.py` | Anonimiza/apaga PII para homologação (nome, contato, notas, chat, auditoria) |
 | `infra/scripts/restore.sh` | Restore guiado **in-place** a partir do restic |
 | `infra/scripts/test-restore.sh` | Teste mensal: restaura o dump num PG efêmero e valida |
 | `infra/scripts/restic-env.example` | Template de `/root/.restic-env` (NUNCA comitar com valores reais) |
@@ -133,6 +136,24 @@ Roda no **seu computador**, não no servidor:
 - O pacote **não** inclui o `.env` (segredos) — para DR completo use o restic.
 - `backup-package.sh` roda como usuário de deploy (sem root); o storage usa as
   credenciais `STORAGE_*` do `.env` do próprio servidor.
+
+### Restaurar em outra instância (homologação)
+
+Fluxo típico para popular homolog com dados de produção **anonimizados**:
+
+```bash
+./infra/scripts/backup-to-local.sh prod-1 --db-only          # baixa só a base
+./infra/scripts/restore-from-local.sh homolog --neutralize   # restaura + anonimiza
+```
+
+- `restore-from-local.sh` envia o `.tar` por `rsync` e dispara o
+  `restore-package.sh` no nó de destino.
+- `--neutralize` roda o `sanitize-db.py` após o restore, anonimizando/apagando:
+  nomes, telefones, e-mails, endereços, notas clínicas, conversas da IA,
+  auditoria e conexões WhatsApp. Todos os usuários passam a logar com a senha
+  `Sora@Homolog123`.
+- O `sanitize-db.py` conecta como owner (`MIGRATION_DATABASE_URL`) para alcançar
+  todos os tenants, roda em transação e exige `--yes`.
 
 ### Restore in-place (mesmo servidor, voltar no tempo)
 

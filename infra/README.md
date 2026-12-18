@@ -385,6 +385,9 @@ documentada em [`docs/plan/backup.md`](../docs/plan/backup.md). Resumo:
 | `infra/scripts/backup-postgres.sh` | Dump **só da base** (uso manual) |
 | `infra/scripts/backup-package.sh` | Gera pacote `.tar` portátil (base + storage) no servidor |
 | `infra/scripts/backup-to-local.sh` | Baixa o pacote para a máquina local via SSH (com SHA-256) |
+| `infra/scripts/restore-package.sh` | Restaura um pacote `.tar` no servidor (`--neutralize` opcional) |
+| `infra/scripts/restore-from-local.sh` | Envia um pacote local e restaura no nó via SSH |
+| `infra/scripts/sanitize-db.py` | Anonimiza/apaga PII para homologação |
 | `infra/scripts/restore.sh` | Restore guiado (base + storage) a partir do restic |
 | `infra/scripts/test-restore.sh` | Teste mensal de restore num PostgreSQL efêmero |
 
