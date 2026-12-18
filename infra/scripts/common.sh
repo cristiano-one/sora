@@ -32,6 +32,19 @@ require_env_file() {
   esac
 }
 
+# Lê o valor de uma variável do .env (primeira ocorrência), sem exportar segredos
+# e sem interpretar o arquivo como shell. Remove aspas simples/duplas que envolvam
+# o valor. Devolve vazio se a variável não existir.
+env_get() {
+  local key="$1" line val
+  line="$(grep -E "^${key}=" "$SORA_ENV_FILE" 2>/dev/null | tail -n1 || true)"
+  val="${line#*=}"
+  case "$val" in
+    \"*\"|\'*\') val="${val#?}"; val="${val%?}" ;;
+  esac
+  printf '%s' "$val"
+}
+
 # Monta os argumentos de compose a partir de COMPOSE_FILES (separado por ':').
 # Padrão: infra/compose/docker-compose.prod.yml
 compose_args() {

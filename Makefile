@@ -2,7 +2,7 @@
 # Sora Studio — Makefile de Atalhos (Desenvolvimento, Testes e Infraestrutura)
 # ==============================================================================
 
-.PHONY: help dev down ps logs validate-infra test test-security lint migrate backup whatsapp-tunnel
+.PHONY: help dev down ps logs validate-infra test test-security lint migrate backup backup-db restore test-restore whatsapp-tunnel
 
 help: ## Mostra todos os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -43,8 +43,17 @@ test-security: ## Executa a suíte de segurança Zero-Leak (RLS, RBAC, Anti-Prom
 migrate: ## Aplica migrations Alembic usando MIGRATION_DATABASE_URL (owner role)
 	@if [ -f services/api/alembic.ini ]; then cd services/api && DATABASE_URL="$${MIGRATION_DATABASE_URL:-$$DATABASE_URL}" alembic upgrade head; else echo "services/api/alembic.ini ainda não inicializado."; fi
 
-backup: ## Executa backup manual validado do PostgreSQL
+backup: ## Executa backup completo (base + storage + configs) com offsite restic (sudo -i)
+	./infra/scripts/backup.sh
+
+backup-db: ## Executa backup manual apenas do PostgreSQL (validado)
 	./infra/scripts/backup-postgres.sh
+
+restore: ## Restaura base + storage a partir do restic (sudo -i)
+	./infra/scripts/restore.sh
+
+test-restore: ## Valida o backup restaurando num PostgreSQL efêmero (sudo -i)
+	./infra/scripts/test-restore.sh
 
 whatsapp-tunnel: ## Expõe o web (3000) por HTTPS para testar WhatsApp/Embedded Signup
 	@echo "Aguardando a URL https://*.trycloudflare.com do Cloudflare Quick Tunnel..."
