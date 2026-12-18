@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { useI18n } from "@/components/i18n-provider";
 import {
   addSaleItem,
   ApiError,
@@ -60,23 +61,15 @@ import {
 import { formatPrice } from "@/lib/public";
 import { normalizeDecimal } from "@/lib/money";
 
-const STATUS_LABEL: Record<string, string> = {
-  SCHEDULED: "Agendado",
-  PENDING_DEPOSIT: "Aguardando sinal",
-  CONFIRMED: "Confirmado",
-  CANCELLED: "Cancelado",
-  EXPIRED: "Expirado",
-  COMPLETED: "Concluído",
-  NO_SHOW: "Faltou",
-};
-
-const ROLE_LABEL: Record<string, string> = {
-  OWNER: "Dono / Gestor",
-  ADMIN: "Administrador",
-  COLLABORATOR: "Colaborador",
-};
-
-const WEEKDAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+const WEEKDAY_KEYS = [
+  "ops.agenda.weekday.mon",
+  "ops.agenda.weekday.tue",
+  "ops.agenda.weekday.wed",
+  "ops.agenda.weekday.thu",
+  "ops.agenda.weekday.fri",
+  "ops.agenda.weekday.sat",
+  "ops.agenda.weekday.sun",
+] as const;
 
 function statusClass(status: string): string {
   return `agenda-event agenda-event-${status.toLowerCase()}`;
@@ -93,6 +86,7 @@ function initials(name: string): string {
 }
 
 export default function AgendaPage() {
+  const { t } = useI18n();
   const router = useRouter();
   const today = todayInTenant();
   const [me, setMe] = useState<Me | null>(null);
@@ -183,14 +177,14 @@ export default function AgendaPage() {
           if (err instanceof ApiError && err.status === 401) {
             router.replace("/login");
           } else {
-            setError("Não foi possível carregar a agenda.");
+            setError(t("ops.agenda.loadError"));
           }
         }
       });
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [router, t]);
 
   useEffect(() => {
     if (!me) return;
@@ -198,7 +192,7 @@ export default function AgendaPage() {
     setLoading(true);
     refreshAgenda()
       .catch(() => {
-        if (active) setError("Não foi possível carregar a agenda.");
+        if (active) setError(t("ops.agenda.loadError"));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -206,7 +200,7 @@ export default function AgendaPage() {
     return () => {
       active = false;
     };
-  }, [me, refreshAgenda]);
+  }, [me, refreshAgenda, t]);
 
   useEffect(() => {
     if (!showForm || !formService || !formCollaborator) {
@@ -253,7 +247,7 @@ export default function AgendaPage() {
     event.preventDefault();
     setError(null);
     if (!formClient || !formService || !formTime) {
-      setError("Selecione cliente, serviço e horário.");
+      setError(t("ops.agenda.selectRequired"));
       return;
     }
     setSaving(true);
@@ -269,17 +263,17 @@ export default function AgendaPage() {
       setFormClient("");
       setSelectedDate(isoToTenantDate(created.starts_at));
       await refreshAgenda();
-      setNotice("Agendamento criado.");
+      setNotice(t("ops.agenda.created"));
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        setError("Horário indisponível — escolha outra brecha.");
+        setError(t("ops.agenda.slotUnavailable"));
       } else if (err instanceof ApiError && err.status === 403) {
-        setError("Você não pode agendar para outro profissional.");
+        setError(t("ops.agenda.cannotScheduleOther"));
       } else {
         setError(
           err instanceof ApiError
             ? err.message
-            : "Não foi possível criar o agendamento.",
+            : t("ops.agenda.createError"),
         );
       }
     } finally {
@@ -294,13 +288,21 @@ export default function AgendaPage() {
   ) {
     if (
       status === "CANCELLED" &&
-      !window.confirm(`Cancelar o agendamento de ${appointment.client_name}?`)
+      !window.confirm(
+        t("ops.agenda.confirmCancel", {
+          client: appointment.client_name,
+        }),
+      )
     ) {
       return;
     }
     if (
       status === "NO_SHOW" &&
-      !window.confirm(`Marcar ${appointment.client_name} como falta?`)
+      !window.confirm(
+        t("ops.agenda.confirmNoShow", {
+          client: appointment.client_name,
+        }),
+      )
     ) {
       return;
     }
@@ -309,12 +311,12 @@ export default function AgendaPage() {
     try {
       await updateAppointment(appointment.id, { status });
       await refreshAgenda();
-      setNotice(`Agendamento atualizado: ${label}.`);
+      setNotice(t("ops.agenda.noticeUpdated", { status: label }));
     } catch (err) {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Não foi possível atualizar o agendamento.",
+          : t("ops.agenda.updateError"),
       );
     } finally {
       setActionId(null);
@@ -337,12 +339,12 @@ export default function AgendaPage() {
     try {
       const link = await getCheckinLink(appointment.id);
       await navigator.clipboard.writeText(link.url);
-      setNotice("Link de check-in copiado. Envie ao cliente pelo WhatsApp.");
+      setNotice(t("ops.agenda.checkinLinkCopied"));
     } catch (err) {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Falha ao gerar o link de check-in.",
+          : t("ops.agenda.checkinLinkError"),
       );
     } finally {
       setCheckinBusy(null);
@@ -364,15 +366,15 @@ export default function AgendaPage() {
       }
       setReschedule(null);
       await refreshAgenda();
-      setNotice("Atendimento reagendado.");
+      setNotice(t("ops.agenda.rescheduled"));
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        setError("Horário indisponível — escolha outra brecha.");
+        setError(t("ops.agenda.slotUnavailable"));
       } else {
         setError(
           err instanceof ApiError
             ? err.message
-            : "Não foi possível reagendar o atendimento.",
+            : t("ops.agenda.rescheduleError"),
         );
       }
     } finally {
@@ -407,7 +409,7 @@ export default function AgendaPage() {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Não foi possível abrir a comanda.",
+          : t("ops.agenda.openSaleError"),
       );
     } finally {
       setActionId(null);
@@ -428,7 +430,9 @@ export default function AgendaPage() {
       );
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao adicionar serviço.",
+        err instanceof ApiError
+          ? err.message
+          : t("ops.agenda.addServiceError"),
       );
     } finally {
       setSaleBusy(false);
@@ -452,7 +456,7 @@ export default function AgendaPage() {
       setSaleItemPrice("0.00");
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao adicionar item.",
+        err instanceof ApiError ? err.message : t("ops.agenda.addItemError"),
       );
     } finally {
       setSaleBusy(false);
@@ -467,7 +471,9 @@ export default function AgendaPage() {
       setSale(await removeSaleItem(sale.id, itemId));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao remover item.",
+        err instanceof ApiError
+          ? err.message
+          : t("ops.agenda.removeItemError"),
       );
     } finally {
       setSaleBusy(false);
@@ -487,7 +493,9 @@ export default function AgendaPage() {
       );
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao aplicar desconto.",
+        err instanceof ApiError
+          ? err.message
+          : t("ops.agenda.discountError"),
       );
     } finally {
       setSaleBusy(false);
@@ -508,7 +516,7 @@ export default function AgendaPage() {
       setSaleCredits(credits.filter((item) => item.is_available));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao aplicar crédito.",
+        err instanceof ApiError ? err.message : t("ops.agenda.creditError"),
       );
     } finally {
       setSaleBusy(false);
@@ -518,7 +526,7 @@ export default function AgendaPage() {
   async function handleCloseSale() {
     if (!sale) return;
     if (!saleAccountId) {
-      setError("Selecione a conta que receberá o pagamento.");
+      setError(t("ops.agenda.selectAccountError"));
       return;
     }
     setSaleBusy(true);
@@ -531,10 +539,16 @@ export default function AgendaPage() {
       });
       setSale(null);
       await refreshAgenda();
-      setNotice(`Comanda fechada: ${formatPrice(closed.total)}.`);
+      setNotice(
+        t("ops.agenda.saleClosed", {
+          total: formatPrice(closed.total) ?? "",
+        }),
+      );
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao fechar comanda.",
+        err instanceof ApiError
+          ? err.message
+          : t("ops.agenda.closeSaleError"),
       );
     } finally {
       setSaleBusy(false);
@@ -543,17 +557,19 @@ export default function AgendaPage() {
 
   async function handleCancelSale() {
     if (!sale) return;
-    if (!window.confirm("Cancelar esta comanda e devolver créditos?")) return;
+    if (!window.confirm(t("ops.agenda.confirmCancelSale"))) return;
     setSaleBusy(true);
     setError(null);
     try {
       await cancelSale(sale.id);
       setSale(null);
       await refreshAgenda();
-      setNotice("Comanda cancelada.");
+      setNotice(t("ops.agenda.saleCancelled"));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao cancelar comanda.",
+        err instanceof ApiError
+          ? err.message
+          : t("ops.agenda.cancelSaleError"),
       );
     } finally {
       setSaleBusy(false);
@@ -564,7 +580,7 @@ export default function AgendaPage() {
     return (
       <main className="shell">
         <div className="card">
-          <p className="subtitle">Carregando agenda…</p>
+          <p className="subtitle">{t("ops.agenda.loading")}</p>
         </div>
       </main>
     );
@@ -575,11 +591,15 @@ export default function AgendaPage() {
       <div className="page agenda-page">
         <header className="page-header agenda-header">
           <div>
-            <span className="badge">{ROLE_LABEL[me.role] ?? me.role}</span>
-            <h1>Agenda</h1>
+            <span className="badge">
+              {t(`role.${me.role}`, undefined, me.role)}
+            </span>
+            <h1>{t("ops.agenda.title")}</h1>
             <p>
-              {formatDateLabel(selectedDate)} ·{" "}
-              {selectedAppointments.length} atendimento(s)
+              {t("ops.agenda.headerSummary", {
+                date: formatDateLabel(selectedDate),
+                count: selectedAppointments.length,
+              })}
             </p>
           </div>
           <div className="page-actions">
@@ -591,10 +611,10 @@ export default function AgendaPage() {
                 setSelectedDate(today);
               }}
             >
-              Hoje
+              {t("ops.agenda.today")}
             </button>
             <button className="button" type="button" onClick={openForm}>
-              + Novo agendamento
+              {t("ops.agenda.newAppointment")}
             </button>
           </div>
         </header>
@@ -606,7 +626,9 @@ export default function AgendaPage() {
           <aside className="agenda-side">
             <div className="agenda-side-head">
               <div>
-                <span className="agenda-eyebrow">Você vai atender</span>
+                <span className="agenda-eyebrow">
+                  {t("ops.agenda.eyebrowYouWillServe")}
+                </span>
                 <h2>{formatDateLabel(selectedDate)}</h2>
               </div>
               <span className="agenda-count">
@@ -615,17 +637,17 @@ export default function AgendaPage() {
             </div>
 
             {loading ? (
-              <p className="table-empty">Carregando…</p>
+              <p className="table-empty">{t("common.loading")}</p>
             ) : selectedAppointments.length === 0 ? (
               <div className="agenda-empty-card">
                 <span>☾</span>
-                <p>Nenhum atendimento neste dia.</p>
+                <p>{t("ops.agenda.emptyDay")}</p>
                 <button
                   className="button button-ghost button-small"
                   type="button"
                   onClick={openForm}
                 >
-                  Agendar horário
+                  {t("ops.agenda.scheduleTime")}
                 </button>
               </div>
             ) : (
@@ -656,10 +678,11 @@ export default function AgendaPage() {
                         </div>
                         <span
                           className={`agenda-dot agenda-dot-${appointment.status.toLowerCase()}`}
-                          title={
-                            STATUS_LABEL[appointment.status] ??
-                            appointment.status
-                          }
+                          title={t(
+                            `ops.agenda.status.${appointment.status}`,
+                            undefined,
+                            appointment.status,
+                          )}
                         />
                       </div>
                       <div className="agenda-person-details">
@@ -667,17 +690,23 @@ export default function AgendaPage() {
                         <span>
                           {collaboratorNames.get(
                             appointment.collaborator_id,
-                          ) ?? "Profissional"}
+                          ) ??
+                            t("ops.agenda.professionalFallback")}
                         </span>
                         {appointment.checked_in_at ? (
                           <span className="agenda-checkin">
-                            ✓ Chegou {formatTime(appointment.checked_in_at)}
+                            {t("ops.agenda.checkedInAt", {
+                              time: formatTime(appointment.checked_in_at),
+                            })}
                           </span>
                         ) : null}
                       </div>
                       {appointment.deposit_amount ? (
                         <span className="agenda-deposit">
-                          Sinal {formatPrice(appointment.deposit_amount)}
+                          {t("ops.agenda.deposit", {
+                            amount:
+                              formatPrice(appointment.deposit_amount) ?? "",
+                          })}
                         </span>
                       ) : null}
                       <div className="agenda-card-actions">
@@ -691,7 +720,7 @@ export default function AgendaPage() {
                             disabled={busy}
                             onClick={() => openComanda(appointment)}
                           >
-                            Comanda
+                            {t("ops.agenda.actionSale")}
                           </button>
                         ) : null}
                         {appointment.status === "PENDING_DEPOSIT" ? (
@@ -703,11 +732,11 @@ export default function AgendaPage() {
                               handleStatus(
                                 appointment,
                                 "CONFIRMED",
-                                "confirmado",
+                                t("ops.agenda.statusUpdateConfirmed"),
                               )
                             }
                           >
-                            Confirmar
+                            {t("ops.agenda.actionConfirm")}
                           </button>
                         ) : null}
                         {appointment.status === "SCHEDULED" ||
@@ -721,11 +750,11 @@ export default function AgendaPage() {
                                 handleStatus(
                                   appointment,
                                   "COMPLETED",
-                                  "concluído",
+                                  t("ops.agenda.statusUpdateCompleted"),
                                 )
                               }
                             >
-                              Concluir
+                              {t("ops.agenda.actionComplete")}
                             </button>
                             <button
                               className="agenda-text-action agenda-text-danger"
@@ -735,11 +764,11 @@ export default function AgendaPage() {
                                 handleStatus(
                                   appointment,
                                   "NO_SHOW",
-                                  "falta",
+                                  t("ops.agenda.statusUpdateNoShow"),
                                 )
                               }
                             >
-                              Faltou
+                              {t("ops.agenda.actionNoShow")}
                             </button>
                           </>
                         ) : null}
@@ -753,8 +782,8 @@ export default function AgendaPage() {
                                 onClick={() => handleCheckinLink(appointment)}
                               >
                                 {checkinBusy === appointment.id
-                                  ? "Gerando…"
-                                  : "Link check-in"}
+                                  ? t("ops.agenda.actionGenerating")
+                                  : t("ops.agenda.actionCheckinLink")}
                               </button>
                             ) : null}
                             <button
@@ -763,7 +792,7 @@ export default function AgendaPage() {
                               disabled={busy}
                               onClick={() => startReschedule(appointment)}
                             >
-                              Reagendar
+                              {t("ops.agenda.actionReschedule")}
                             </button>
                             <button
                               className="agenda-text-action agenda-text-danger"
@@ -773,11 +802,11 @@ export default function AgendaPage() {
                                 handleStatus(
                                   appointment,
                                   "CANCELLED",
-                                  "cancelado",
+                                  t("ops.agenda.statusUpdateCancelled"),
                                 )
                               }
                             >
-                              Cancelar
+                              {t("ops.agenda.actionCancel")}
                             </button>
                           </>
                         ) : null}
@@ -793,27 +822,31 @@ export default function AgendaPage() {
               type="button"
               onClick={openForm}
             >
-              + Adicionar atendimento
+              {t("ops.agenda.addAttendance")}
             </button>
           </aside>
 
           <section className="agenda-calendar-panel">
             <div className="agenda-calendar-toolbar">
               <div>
-                <span className="agenda-eyebrow">Calendário</span>
+                <span className="agenda-eyebrow">
+                  {t("ops.agenda.calendarEyebrow")}
+                </span>
                 <h2>{monthLabel(month)}</h2>
               </div>
               <div className="agenda-calendar-controls">
                 {isManager ? (
                   <select
-                    aria-label="Filtrar profissional"
+                    aria-label={t("ops.agenda.filterProfessionalAria")}
                     className="select"
                     value={filterCollaborator}
                     onChange={(event) =>
                       setFilterCollaborator(event.target.value)
                     }
                   >
-                    <option value="">Todos os profissionais</option>
+                    <option value="">
+                      {t("ops.agenda.allProfessionals")}
+                    </option>
                     {users.map((user) => (
                       <option key={user.id} value={user.id}>
                         {user.full_name}
@@ -824,7 +857,7 @@ export default function AgendaPage() {
                 <button
                   className="agenda-nav-button"
                   type="button"
-                  aria-label="Mês anterior"
+                  aria-label={t("ops.agenda.previousMonthAria")}
                   onClick={() => goToMonth(shiftMonth(month, -1))}
                 >
                   ‹
@@ -832,7 +865,7 @@ export default function AgendaPage() {
                 <button
                   className="agenda-nav-button"
                   type="button"
-                  aria-label="Próximo mês"
+                  aria-label={t("ops.agenda.nextMonthAria")}
                   onClick={() => goToMonth(shiftMonth(month, 1))}
                 >
                   ›
@@ -841,8 +874,8 @@ export default function AgendaPage() {
             </div>
 
             <div className="agenda-weekdays">
-              {WEEKDAYS.map((weekday) => (
-                <span key={weekday}>{weekday}</span>
+              {WEEKDAY_KEYS.map((weekdayKey) => (
+                <span key={weekdayKey}>{t(weekdayKey)}</span>
               ))}
             </div>
 
@@ -891,19 +924,24 @@ export default function AgendaPage() {
 
             <div className="agenda-legend">
               <span>
-                <i className="agenda-dot agenda-dot-scheduled" /> Agendado
+                <i className="agenda-dot agenda-dot-scheduled" />{" "}
+                {t("ops.agenda.legendScheduled")}
               </span>
               <span>
-                <i className="agenda-dot agenda-dot-confirmed" /> Confirmado
+                <i className="agenda-dot agenda-dot-confirmed" />{" "}
+                {t("ops.agenda.legendConfirmed")}
               </span>
               <span>
-                <i className="agenda-dot agenda-dot-pending_deposit" /> Sinal
+                <i className="agenda-dot agenda-dot-pending_deposit" />{" "}
+                {t("ops.agenda.legendDeposit")}
               </span>
               <span>
-                <i className="agenda-dot agenda-dot-completed" /> Concluído
+                <i className="agenda-dot agenda-dot-completed" />{" "}
+                {t("ops.agenda.legendCompleted")}
               </span>
               <span>
-                <i className="agenda-dot agenda-dot-no_show" /> Falta
+                <i className="agenda-dot agenda-dot-no_show" />{" "}
+                {t("ops.agenda.legendNoShow")}
               </span>
             </div>
           </section>
@@ -920,13 +958,15 @@ export default function AgendaPage() {
             <section className="agenda-modal">
               <div className="agenda-modal-head">
                 <div>
-                  <span className="agenda-eyebrow">Novo atendimento</span>
+                  <span className="agenda-eyebrow">
+                    {t("ops.agenda.formEyebrow")}
+                  </span>
                   <h2>{formatDateLabel(selectedDate)}</h2>
                 </div>
                 <button
                   className="agenda-nav-button"
                   type="button"
-                  aria-label="Fechar"
+                  aria-label={t("ops.agenda.closeAria")}
                   onClick={() => setShowForm(false)}
                 >
                   ×
@@ -935,14 +975,18 @@ export default function AgendaPage() {
 
               <form onSubmit={handleCreate}>
                 <div className="field">
-                  <label htmlFor="agenda-client">Cliente</label>
+                  <label htmlFor="agenda-client">
+                    {t("ops.agenda.clientLabel")}
+                  </label>
                   <select
                     id="agenda-client"
                     value={formClient}
                     onChange={(event) => setFormClient(event.target.value)}
                     required
                   >
-                    <option value="">Selecione…</option>
+                    <option value="">
+                      {t("ops.agenda.selectPlaceholder")}
+                    </option>
                     {clients.map((client) => (
                       <option key={client.id} value={client.id}>
                         {client.full_name}
@@ -953,14 +997,18 @@ export default function AgendaPage() {
 
                 <div className="form-grid">
                   <div className="field">
-                    <label htmlFor="agenda-service">Serviço</label>
+                    <label htmlFor="agenda-service">
+                      {t("ops.agenda.serviceLabel")}
+                    </label>
                     <select
                       id="agenda-service"
                       value={formService}
                       onChange={(event) => setFormService(event.target.value)}
                       required
                     >
-                      <option value="">Selecione…</option>
+                      <option value="">
+                        {t("ops.agenda.selectPlaceholder")}
+                      </option>
                       {services.map((service) => (
                         <option key={service.id} value={service.id}>
                           {service.name} ({service.duration_minutes} min)
@@ -969,7 +1017,9 @@ export default function AgendaPage() {
                     </select>
                   </div>
                   <div className="field">
-                    <label htmlFor="agenda-collaborator">Profissional</label>
+                    <label htmlFor="agenda-collaborator">
+                      {t("ops.agenda.professionalLabel")}
+                    </label>
                     {isManager ? (
                       <select
                         id="agenda-collaborator"
@@ -979,7 +1029,9 @@ export default function AgendaPage() {
                         }
                         required
                       >
-                        <option value="">Selecione…</option>
+                        <option value="">
+                          {t("ops.agenda.selectPlaceholder")}
+                        </option>
                         {users.map((user) => (
                           <option key={user.id} value={user.id}>
                             {user.full_name}
@@ -997,13 +1049,15 @@ export default function AgendaPage() {
                 </div>
 
                 <div className="field">
-                  <label>Horários livres</label>
+                  <label>{t("ops.agenda.freeSlots")}</label>
                   <div className="slot-grid">
                     {slotsLoading ? (
-                      <span className="appointment-sub">Carregando…</span>
+                      <span className="appointment-sub">
+                        {t("common.loading")}
+                      </span>
                     ) : slots.length === 0 ? (
                       <span className="appointment-sub">
-                        Sem horários livres para este serviço.
+                        {t("ops.agenda.noSlots")}
                       </span>
                     ) : (
                       slots.map((slot) => (
@@ -1023,7 +1077,9 @@ export default function AgendaPage() {
                 </div>
 
                 <div className="field">
-                  <label htmlFor="agenda-time">Horário</label>
+                  <label htmlFor="agenda-time">
+                    {t("ops.agenda.timeLabel")}
+                  </label>
                   <input
                     id="agenda-time"
                     type="time"
@@ -1039,10 +1095,12 @@ export default function AgendaPage() {
                     type="button"
                     onClick={() => setShowForm(false)}
                   >
-                    Cancelar
+                    {t("ops.agenda.actionCancel")}
                   </button>
                   <button className="button" type="submit" disabled={saving}>
-                    {saving ? "Agendando…" : "Confirmar agendamento"}
+                    {saving
+                      ? t("ops.agenda.scheduling")
+                      : t("ops.agenda.confirmAppointment")}
                   </button>
                 </div>
               </form>
@@ -1061,19 +1119,23 @@ export default function AgendaPage() {
             <section className="agenda-modal agenda-sale-modal">
               <div className="agenda-modal-head">
                 <div>
-                  <span className="agenda-eyebrow">Comanda digital</span>
+                  <span className="agenda-eyebrow">
+                    {t("ops.agenda.saleEyebrow")}
+                  </span>
                   <h2>{sale.client_name}</h2>
                   <span className="muted-small">
-                    {sale.collaborator_name ?? "Profissional"} ·{" "}
+                    {sale.collaborator_name ??
+                      t("ops.agenda.professionalFallback")}{" "}
+                    ·{" "}
                     {sale.appointment_id
-                      ? "vinculada ao agendamento"
-                      : "venda avulsa"}
+                      ? t("ops.agenda.saleLinkedToAppointment")
+                      : t("ops.agenda.saleStandalone")}
                   </span>
                 </div>
                 <button
                   className="agenda-nav-button"
                   type="button"
-                  aria-label="Fechar"
+                  aria-label={t("ops.agenda.closeAria")}
                   onClick={() => setSale(null)}
                 >
                   ×
@@ -1096,7 +1158,7 @@ export default function AgendaPage() {
                       disabled={saleBusy}
                       onClick={() => handleRemoveSaleItem(item.id)}
                     >
-                      remover
+                      {t("ops.agenda.remove")}
                     </button>
                   </div>
                 ))}
@@ -1104,11 +1166,13 @@ export default function AgendaPage() {
 
               <div className="sale-add-row sale-add-service">
                 <select
-                  aria-label="Adicionar serviço"
+                  aria-label={t("ops.agenda.addServiceAria")}
                   value={saleServiceId}
                   onChange={(event) => setSaleServiceId(event.target.value)}
                 >
-                  <option value="">Adicionar serviço…</option>
+                  <option value="">
+                    {t("ops.agenda.addServicePlaceholder")}
+                  </option>
                   {services.map((service) => (
                     <option key={service.id} value={service.id}>
                       {service.name} · {formatPrice(service.price)}
@@ -1121,21 +1185,21 @@ export default function AgendaPage() {
                   disabled={saleBusy || !saleServiceId}
                   onClick={handleAddSaleService}
                 >
-                  + Serviço
+                  {t("ops.agenda.addServiceButton")}
                 </button>
               </div>
 
               <div className="sale-add-row sale-add-manual">
                 <input
-                  aria-label="Descrição do item avulso"
+                  aria-label={t("ops.agenda.itemDescriptionAria")}
                   value={saleItemDescription}
                   onChange={(event) =>
                     setSaleItemDescription(event.target.value)
                   }
-                  placeholder="Produto ou item avulso"
+                  placeholder={t("ops.agenda.itemDescriptionPlaceholder")}
                 />
                 <input
-                  aria-label="Valor do item avulso"
+                  aria-label={t("ops.agenda.itemPriceAria")}
                   inputMode="decimal"
                   value={saleItemPrice}
                   onChange={(event) => setSaleItemPrice(event.target.value)}
@@ -1146,32 +1210,34 @@ export default function AgendaPage() {
                   disabled={saleBusy || !saleItemDescription.trim()}
                   onClick={handleAddManualItem}
                 >
-                  + Item
+                  {t("ops.agenda.addItemButton")}
                 </button>
               </div>
 
               <div className="sale-summary">
                 <div>
-                  <span>Subtotal</span>
+                  <span>{t("ops.agenda.subtotal")}</span>
                   <strong>{formatPrice(sale.subtotal)}</strong>
                 </div>
                 <div>
-                  <span>Desconto</span>
+                  <span>{t("ops.agenda.discount")}</span>
                   <strong>− {formatPrice(sale.discount)}</strong>
                 </div>
                 <div>
-                  <span>Crédito</span>
+                  <span>{t("ops.agenda.credit")}</span>
                   <strong>− {formatPrice(sale.credit_amount)}</strong>
                 </div>
                 <div className="sale-total">
-                  <span>Total</span>
+                  <span>{t("ops.agenda.total")}</span>
                   <strong>{formatPrice(sale.total)}</strong>
                 </div>
               </div>
 
               <div className="sale-controls">
                 <div className="field">
-                  <label htmlFor="sale-discount">Desconto (R$)</label>
+                  <label htmlFor="sale-discount">
+                    {t("ops.agenda.discountLabel")}
+                  </label>
                   <div className="sale-inline">
                     <input
                       id="sale-discount"
@@ -1187,14 +1253,16 @@ export default function AgendaPage() {
                       disabled={saleBusy}
                       onClick={handleSaleDiscount}
                     >
-                      Aplicar
+                      {t("ops.agenda.apply")}
                     </button>
                   </div>
                 </div>
 
                 {saleCredits.length > 0 ? (
                   <div className="field">
-                    <label htmlFor="sale-credit">Crédito do cliente</label>
+                    <label htmlFor="sale-credit">
+                      {t("ops.agenda.clientCreditLabel")}
+                    </label>
                     <div className="sale-inline">
                       <select
                         id="sale-credit"
@@ -1209,15 +1277,20 @@ export default function AgendaPage() {
                           );
                         }}
                       >
-                        <option value="">Selecione…</option>
+                        <option value="">
+                          {t("ops.agenda.selectPlaceholder")}
+                        </option>
                         {saleCredits.map((credit) => (
                           <option key={credit.id} value={credit.id}>
-                            Saldo {formatPrice(credit.remaining_amount)}
+                            {t("ops.agenda.creditBalanceOption", {
+                              amount:
+                                formatPrice(credit.remaining_amount) ?? "",
+                            })}
                           </option>
                         ))}
                       </select>
                       <input
-                        aria-label="Valor do crédito"
+                        aria-label={t("ops.agenda.creditAmountAria")}
                         inputMode="decimal"
                         value={saleCreditAmount}
                         onChange={(event) =>
@@ -1230,14 +1303,16 @@ export default function AgendaPage() {
                         disabled={saleBusy || !saleCreditId}
                         onClick={handleSaleCredit}
                       >
-                        Aplicar
+                        {t("ops.agenda.apply")}
                       </button>
                     </div>
                   </div>
                 ) : null}
 
                 <div className="field">
-                  <label htmlFor="sale-notes">Observação</label>
+                  <label htmlFor="sale-notes">
+                    {t("ops.agenda.notesLabel")}
+                  </label>
                   <input
                     id="sale-notes"
                     value={saleNotes}
@@ -1248,7 +1323,9 @@ export default function AgendaPage() {
 
                 <div className="sale-close-grid">
                   <div className="field">
-                    <label htmlFor="sale-payment">Pagamento</label>
+                    <label htmlFor="sale-payment">
+                      {t("ops.agenda.paymentLabel")}
+                    </label>
                     <select
                       id="sale-payment"
                       value={salePaymentMethod}
@@ -1258,16 +1335,30 @@ export default function AgendaPage() {
                         )
                       }
                     >
-                      <option value="PIX">Pix</option>
-                      <option value="CASH">Dinheiro</option>
-                      <option value="CARD">Cartão</option>
-                      <option value="BOLETO">Boleto</option>
-                      <option value="TRANSFER">Transferência</option>
-                      <option value="OTHER">Outro</option>
+                      <option value="PIX">
+                        {t("ops.agenda.payment.PIX")}
+                      </option>
+                      <option value="CASH">
+                        {t("ops.agenda.payment.CASH")}
+                      </option>
+                      <option value="CARD">
+                        {t("ops.agenda.payment.CARD")}
+                      </option>
+                      <option value="BOLETO">
+                        {t("ops.agenda.payment.BOLETO")}
+                      </option>
+                      <option value="TRANSFER">
+                        {t("ops.agenda.payment.TRANSFER")}
+                      </option>
+                      <option value="OTHER">
+                        {t("ops.agenda.payment.OTHER")}
+                      </option>
                     </select>
                   </div>
                   <div className="field">
-                    <label htmlFor="sale-account">Conta</label>
+                    <label htmlFor="sale-account">
+                      {t("ops.agenda.accountLabel")}
+                    </label>
                     <select
                       id="sale-account"
                       value={saleAccountId}
@@ -1275,7 +1366,9 @@ export default function AgendaPage() {
                         setSaleAccountId(event.target.value)
                       }
                     >
-                      <option value="">Selecione…</option>
+                      <option value="">
+                        {t("ops.agenda.selectPlaceholder")}
+                      </option>
                       {saleAccounts.map((account) => (
                         <option key={account.id} value={account.id}>
                           {account.name} · {account.type}
@@ -1293,7 +1386,7 @@ export default function AgendaPage() {
                   disabled={saleBusy}
                   onClick={handleCancelSale}
                 >
-                  Cancelar comanda
+                  {t("ops.agenda.cancelSale")}
                 </button>
                 <button
                   className="button"
@@ -1302,8 +1395,10 @@ export default function AgendaPage() {
                   onClick={handleCloseSale}
                 >
                   {saleBusy
-                    ? "Fechando…"
-                    : `Fechar comanda · ${formatPrice(sale.total)}`}
+                    ? t("ops.agenda.closing")
+                    : t("ops.agenda.closeSaleButton", {
+                        total: formatPrice(sale.total) ?? "",
+                      })}
                 </button>
               </div>
               {error ? <p className="error">{error}</p> : null}
@@ -1322,13 +1417,15 @@ export default function AgendaPage() {
             <section className="agenda-modal agenda-modal-small">
               <div className="agenda-modal-head">
                 <div>
-                  <span className="agenda-eyebrow">Reagendar</span>
-                  <h2>Novo horário</h2>
+                  <span className="agenda-eyebrow">
+                    {t("ops.agenda.rescheduleEyebrow")}
+                  </span>
+                  <h2>{t("ops.agenda.newTimeTitle")}</h2>
                 </div>
                 <button
                   className="agenda-nav-button"
                   type="button"
-                  aria-label="Fechar"
+                  aria-label={t("ops.agenda.closeAria")}
                   onClick={() => setReschedule(null)}
                 >
                   ×
@@ -1337,7 +1434,9 @@ export default function AgendaPage() {
               <form onSubmit={handleReschedule}>
                 <div className="form-grid">
                   <div className="field">
-                    <label htmlFor="reschedule-date">Data</label>
+                    <label htmlFor="reschedule-date">
+                      {t("ops.agenda.dateLabel")}
+                    </label>
                     <input
                       id="reschedule-date"
                       type="date"
@@ -1352,7 +1451,9 @@ export default function AgendaPage() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="reschedule-time">Horário</label>
+                    <label htmlFor="reschedule-time">
+                      {t("ops.agenda.timeLabel")}
+                    </label>
                     <input
                       id="reschedule-time"
                       type="time"
@@ -1373,7 +1474,7 @@ export default function AgendaPage() {
                     type="button"
                     onClick={() => setReschedule(null)}
                   >
-                    Voltar
+                    {t("common.back")}
                   </button>
                   <button
                     className="button"
@@ -1381,8 +1482,8 @@ export default function AgendaPage() {
                     disabled={actionId === reschedule.id}
                   >
                     {actionId === reschedule.id
-                      ? "Reagendando…"
-                      : "Confirmar novo horário"}
+                      ? t("ops.agenda.rescheduling")
+                      : t("ops.agenda.confirmNewTime")}
                   </button>
                 </div>
               </form>

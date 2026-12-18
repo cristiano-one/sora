@@ -1,4 +1,4 @@
-import type { Dre } from "./api";
+import type { Dre, EmploymentType } from "./api";
 
 export type DreRow = {
   label: string;
@@ -23,6 +23,26 @@ export function sumMoney(values: string[]): string {
   const absolute = cents < 0n ? -cents : cents;
   const fraction = (absolute % 100n).toString().padStart(2, "0");
   return `${sign}${absolute / 100n}.${fraction}`;
+}
+
+export function isPartnerEmploymentType(
+  employmentType: EmploymentType,
+): boolean {
+  return employmentType === "PARTNER" || employmentType === "MEI";
+}
+
+export function employmentTypeBadgeKey(
+  employmentType: EmploymentType,
+): string {
+  return employmentType === "EMPLOYEE"
+    ? "finance.commissions.badgeEmployee"
+    : "finance.commissions.badgePartner";
+}
+
+export function employmentTypeLabelKey(
+  employmentType: EmploymentType,
+): string {
+  return `ops.team.employment.${employmentType}`;
 }
 
 export function buildDreRows(dre: Dre): DreRow[] {

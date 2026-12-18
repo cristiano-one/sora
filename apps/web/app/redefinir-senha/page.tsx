@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 
+import { useI18n } from "@/components/i18n-provider";
 import { ApiError, resetPassword } from "@/lib/api";
 
 export default function ResetPasswordPage() {
+  const { t } = useI18n();
   const [tenantSlug, setTenantSlug] = useState("");
   const [token, setToken] = useState("");
   const [password, setPassword] = useState("");
@@ -24,7 +26,7 @@ export default function ResetPasswordPage() {
     event.preventDefault();
     setError(null);
     if (password !== confirmPassword) {
-      setError("As senhas não conferem.");
+      setError(t("auth.passwordMismatch"));
       return;
     }
     setLoading(true);
@@ -39,7 +41,7 @@ export default function ResetPasswordPage() {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Não foi possível redefinir a senha.",
+          : t("recovery.resetError"),
       );
     } finally {
       setLoading(false);
@@ -53,34 +55,32 @@ export default function ResetPasswordPage() {
           <span className="brand-mark">S</span>
           <div>
             <div className="brand-name">Sora Studio</div>
-            <div className="brand-tag">Nova senha</div>
+            <div className="brand-tag">{t("recovery.resetBrandTag")}</div>
           </div>
         </div>
-        <h1>Definir nova senha</h1>
+        <h1>{t("recovery.resetTitle")}</h1>
 
         {done ? (
           <>
             <p className="public-notice">
-              Senha alterada. Todas as sessões antigas foram encerradas.
+              {t("recovery.resetSuccess")}
             </p>
             <Link className="button" href="/login">
-              Entrar com a nova senha
+              {t("recovery.loginWithNewPassword")}
             </Link>
           </>
         ) : (
           <>
-            <p className="subtitle">
-              Crie uma senha com pelo menos 8 caracteres.
-            </p>
+            <p className="subtitle">{t("recovery.resetSubtitle")}</p>
             {error ? <p className="error">{error}</p> : null}
             {!token ? (
-              <p className="error">
-                Link inválido. Solicite uma nova recuperação de senha.
-              </p>
+              <p className="error">{t("recovery.invalidLink")}</p>
             ) : (
               <form onSubmit={handleSubmit}>
                 <div className="field">
-                  <label htmlFor="reset-password">Nova senha</label>
+                  <label htmlFor="reset-password">
+                    {t("recovery.newPassword")}
+                  </label>
                   <input
                     id="reset-password"
                     type="password"
@@ -92,7 +92,9 @@ export default function ResetPasswordPage() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="reset-confirm">Confirmar senha</label>
+                  <label htmlFor="reset-confirm">
+                    {t("auth.confirmPassword")}
+                  </label>
                   <input
                     id="reset-confirm"
                     type="password"
@@ -106,7 +108,9 @@ export default function ResetPasswordPage() {
                   />
                 </div>
                 <button className="button" type="submit" disabled={loading}>
-                  {loading ? "Salvando…" : "Salvar nova senha"}
+                  {loading
+                    ? t("recovery.saving")
+                    : t("recovery.savePassword")}
                 </button>
               </form>
             )}
@@ -114,7 +118,7 @@ export default function ResetPasswordPage() {
         )}
 
         <p className="muted-small">
-          <Link href="/login">Voltar para o login</Link>
+          <Link href="/login">{t("auth.backToLogin")}</Link>
         </p>
       </section>
     </main>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
+import { useI18n } from "@/components/i18n-provider";
 import { formatIsoDate } from "@/lib/agenda";
 import {
   BUSINESS_PROFILES,
@@ -19,6 +20,7 @@ import {
 } from "@/lib/system-api";
 
 export default function SystemConsolePage() {
+  const { t } = useI18n();
   const [authenticated, setAuthenticated] = useState(false);
   const [password, setPassword] = useState("");
   const [tenants, setTenants] = useState<SystemTenant[]>([]);
@@ -70,7 +72,7 @@ export default function SystemConsolePage() {
       setAuthenticated(true);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Falha ao autenticar.",
+        err instanceof Error ? err.message : t("system.authError"),
       );
     } finally {
       setLoading(false);
@@ -99,12 +101,20 @@ export default function SystemConsolePage() {
         ...current,
         [tenant.id]: updated.business_profile,
       }));
+      const option = profileOption(profile);
       setNotice(
-        `Perfil de ${tenant.name} atualizado para ${profileOption(profile).label}.`,
+        t("system.profileUpdated", {
+          name: tenant.name,
+          profile: t(
+            `signup.profile.${option.value}.label`,
+            undefined,
+            option.label,
+          ),
+        }),
       );
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Falha ao salvar perfil.",
+        err instanceof Error ? err.message : t("system.saveError"),
       );
     } finally {
       setSavingId(null);
@@ -115,7 +125,7 @@ export default function SystemConsolePage() {
     return (
       <main className="shell">
         <section className="card">
-          <p className="subtitle">Carregando console do sistema…</p>
+          <p className="subtitle">{t("system.loading")}</p>
         </section>
       </main>
     );
@@ -129,18 +139,17 @@ export default function SystemConsolePage() {
             <span className="brand-mark">S</span>
             <div>
               <div className="brand-name">Sora Studio</div>
-              <div className="brand-tag">Console do provedor</div>
+              <div className="brand-tag">{t("system.providerConsole")}</div>
             </div>
           </div>
-          <h1>Administração do sistema</h1>
-          <p className="subtitle">
-            Área restrita à equipe responsável pela plataforma. Informe a senha
-            master para configurar o perfil de negócio de cada empresa.
-          </p>
+          <h1>{t("system.title")}</h1>
+          <p className="subtitle">{t("system.subtitle")}</p>
           {error ? <p className="error">{error}</p> : null}
           <form onSubmit={handleLogin}>
             <div className="field">
-              <label htmlFor="master-password">Senha master</label>
+              <label htmlFor="master-password">
+                {t("system.masterPassword")}
+              </label>
               <input
                 id="master-password"
                 type="password"
@@ -151,7 +160,7 @@ export default function SystemConsolePage() {
               />
             </div>
             <button className="button" type="submit">
-              Entrar no console
+              {t("system.loginSubmit")}
             </button>
           </form>
         </section>
@@ -163,19 +172,16 @@ export default function SystemConsolePage() {
     <main className="system-shell">
       <header className="system-header">
         <div>
-          <span className="badge">Console do provedor</span>
-          <h1>Perfis de negócio</h1>
-          <p className="muted-small">
-            Defina o segmento de cada empresa. O perfil controla os módulos
-            clínicos exibidos para todos os usuários do tenant.
-          </p>
+          <span className="badge">{t("system.providerConsole")}</span>
+          <h1>{t("system.profilesTitle")}</h1>
+          <p className="muted-small">{t("system.profilesSubtitle")}</p>
         </div>
         <button
           className="button button-ghost button-small"
           type="button"
           onClick={handleLogout}
         >
-          Sair do console
+          {t("system.logout")}
         </button>
       </header>
 
@@ -192,8 +198,16 @@ export default function SystemConsolePage() {
                 <div>
                   <h2>{tenant.name}</h2>
                   <span className="muted-small">
-                    {tenant.slug} · {tenant.tax_regime} · criado em{" "}
-                    {formatIsoDate(tenant.created_at)}
+                    {tenant.slug} ·{" "}
+                    {t(
+                      `system.taxRegime.${tenant.tax_regime}`,
+                      undefined,
+                      tenant.tax_regime,
+                    )}{" "}
+                    ·{" "}
+                    {t("system.createdAt", {
+                      date: formatIsoDate(tenant.created_at),
+                    })}
                   </span>
                 </div>
                 <span
@@ -201,13 +215,15 @@ export default function SystemConsolePage() {
                     tenant.is_active ? "pill-active" : "pill-blocked"
                   }`}
                 >
-                  {tenant.is_active ? "Ativa" : "Inativa"}
+                  {tenant.is_active
+                    ? t("system.active")
+                    : t("system.inactive")}
                 </span>
               </div>
 
               <div className="field">
                 <label htmlFor={`profile-${tenant.id}`}>
-                  Perfil de negócio
+                  {t("system.businessProfile")}
                 </label>
                 <select
                   id={`profile-${tenant.id}`}
@@ -221,23 +237,39 @@ export default function SystemConsolePage() {
                 >
                   {BUSINESS_PROFILES.map((item) => (
                     <option key={item.value} value={item.value}>
-                      {item.label}
+                      {t(
+                        `signup.profile.${item.value}.label`,
+                        undefined,
+                        item.label,
+                      )}
                     </option>
                   ))}
                 </select>
               </div>
 
               <div className="system-profile-preview">
-                <strong>{option.label}</strong>
-                <p>{option.description}</p>
+                <strong>
+                  {t(
+                    `signup.profile.${option.value}.label`,
+                    undefined,
+                    option.label,
+                  )}
+                </strong>
+                <p>
+                  {t(
+                    `signup.profile.${option.value}.description`,
+                    undefined,
+                    option.description,
+                  )}
+                </p>
                 <span
                   className={`pill ${
                     option.medicalRecords ? "pill-active" : ""
                   }`}
                 >
                   {option.medicalRecords
-                    ? "Prontuário habilitado"
-                    : "Sem prontuário"}
+                    ? t("system.medicalRecordsEnabled")
+                    : t("system.noMedicalRecords")}
                 </span>
               </div>
 
@@ -250,7 +282,9 @@ export default function SystemConsolePage() {
                 }
                 onClick={() => handleSave(tenant)}
               >
-                {savingId === tenant.id ? "Salvando…" : "Salvar perfil"}
+                {savingId === tenant.id
+                  ? t("system.saving")
+                  : t("system.saveProfile")}
               </button>
             </article>
           );

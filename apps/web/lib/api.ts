@@ -66,6 +66,8 @@ export type Client = {
   notes: string | null;
   score: number;
   is_blocked: boolean;
+  whatsapp_opt_in: boolean;
+  automation_paused: boolean;
 };
 
 export type Attachment = {
@@ -86,6 +88,8 @@ export type MedicalRecord = {
   attachments: Attachment[];
 };
 
+export type EmploymentType = "EMPLOYEE" | "PARTNER" | "MEI";
+
 export type UserSummary = {
   id: string;
   full_name: string;
@@ -94,7 +98,7 @@ export type UserSummary = {
   is_active: boolean;
   commission_percentage: string | null;
   commission_base: string;
-  employment_type: "EMPLOYEE" | "PARTNER" | "MEI";
+  employment_type: EmploymentType;
   can_manage_ai_inbox: boolean;
   can_earn_product_commission: boolean;
 };
@@ -103,6 +107,7 @@ export type TenantSettings = {
   deposit_score_threshold: number | null;
   deposit_amount_low_score: string | null;
   theme_primary_color: string;
+  locale: "pt-BR" | "en-US" | "es-ES";
   agent_name: string;
   agent_tone: string;
   agent_welcome_message: string | null;
@@ -152,11 +157,13 @@ export type WhatsAppConnection = {
   registration_error: string | null;
   connected_at: string | null;
   last_error: string | null;
+  is_test_connection: boolean;
   embedded_signup: {
     enabled: boolean;
     app_id: string | null;
     config_id: string | null;
     graph_version: string;
+    test_number_enabled: boolean;
   };
 };
 
@@ -200,6 +207,13 @@ export type FinancialAccount = {
   is_active: boolean;
 };
 
+export type FinancialAccountOption = {
+  id: string;
+  name: string;
+  type: "CASH" | "BANK";
+  is_active: boolean;
+};
+
 export type AccountBalance = {
   account_id: string;
   name: string;
@@ -224,6 +238,7 @@ export type FinancialCategory =
   | "UTILITY"
   | "MARKETING"
   | "PAYROLL"
+  | "PARTNER_PAYOUT"
   | "OTHER_EXPENSE";
 
 export type FinancialEntry = {
@@ -264,17 +279,20 @@ export type Dre = {
   after_tithe_and_offering: string;
 };
 
+export type CommissionItem = {
+  collaborator_id: string;
+  collaborator_name: string;
+  employment_type: EmploymentType;
+  completed_appointments: number;
+  completed_sales: number;
+  gross_revenue: string;
+  commission_amount: string;
+};
+
 export type CommissionSummary = {
   from_date: string;
   to_date: string;
-  items: {
-    collaborator_id: string;
-    collaborator_name: string;
-    completed_appointments: number;
-    completed_sales: number;
-    gross_revenue: string;
-    commission_amount: string;
-  }[];
+  items: CommissionItem[];
   total: string;
 };
 
@@ -322,18 +340,24 @@ export type AdminPayment = {
   created_at: string;
 };
 
+export type InventoryItemKind = "PRODUCT" | "SUPPLY";
+
 export type InventoryItem = {
   id: string;
   name: string;
+  sku: string | null;
+  kind: InventoryItemKind;
   unit: string;
   quantity: string;
   min_quantity: string;
   unit_cost: string;
+  sale_price: string;
   commission_percentage: string | null;
   commission_base: "GROSS" | "NET";
   is_active: boolean;
   low_stock: boolean;
   total_value: string;
+  margin_percentage: string | null;
   created_at: string;
 };
 
@@ -368,7 +392,10 @@ export type PayrollKind =
   | "SALARY"
   | "ADVANCE"
   | "PRO_LABORE"
-  | "COMMISSION_PAYOUT";
+  | "COMMISSION_PAYOUT"
+  | "PARTNER_PAYOUT";
+
+export type PayrollSettlement = "PAYROLL" | "PARTNER";
 
 export type PayrollEntry = {
   id: string;
@@ -382,6 +409,52 @@ export type PayrollEntry = {
   cash_date: string | null;
   financial_entry_id: string | null;
   created_at: string;
+};
+
+export type PartnerSummaryItem = {
+  user_id: string;
+  full_name: string;
+  employment_type: EmploymentType;
+  commission_percentage: string | null;
+  commission_base: string;
+  completed_appointments: number;
+  completed_sales: number;
+  gross_revenue: string;
+  commission_accrued: string;
+  payouts_paid: string;
+  payouts_pending: string;
+  balance: string;
+};
+
+export type PartnerPayoutItem = {
+  id: string;
+  description: string;
+  amount: string;
+  competence_date: string;
+  cash_date: string | null;
+  status: "PENDING" | "PAID";
+  financial_entry_id: string | null;
+};
+
+export type PartnerStatement = {
+  partner: {
+    id: string;
+    full_name: string;
+    employment_type: EmploymentType;
+    commission_percentage: string | null;
+    commission_base: string;
+  };
+  from_date: string;
+  to_date: string;
+  completed_appointments: number;
+  completed_sales: number;
+  gross_revenue: string;
+  commission_accrued: string;
+  payouts_paid: string;
+  payouts_pending: string;
+  balance: string;
+  payouts: PartnerPayoutItem[];
+  generated_at: string;
 };
 
 export type TitheDelivery = {
@@ -475,6 +548,7 @@ export type AutomationTrigger =
   | "BOOKING_CONFIRMATION"
   | "REMINDER_24H"
   | "REMINDER_2H"
+  | "CHECKIN_REMINDER"
   | "POST_SERVICE"
   | "WINBACK_60D"
   | "BIRTHDAY";
@@ -698,6 +772,7 @@ export type PublicContext = {
   tenant_slug: string;
   client_name: string | null;
   theme_primary_color: string;
+  locale: "pt-BR" | "en-US" | "es-ES";
   services: PublicService[];
   professionals: PublicProfessional[];
   plans: PublicPlan[];
@@ -714,6 +789,36 @@ export type PublicAppointment = {
   deposit_amount: string | null;
   used_subscription: boolean;
   payment: PublicPayment | null;
+};
+
+export type PublicSelfAppointment = {
+  id: string;
+  service_id: string;
+  service_name: string;
+  collaborator_id: string;
+  collaborator_name: string;
+  starts_at: string;
+  ends_at: string;
+  status: string;
+  deposit_amount: string | null;
+  used_subscription: boolean;
+  checked_in_at: string | null;
+  checkin_url: string | null;
+};
+
+export type PublicCredit = {
+  amount: string;
+  used_amount: string;
+  remaining_amount: string;
+  reason: string;
+  reference: string;
+  expires_at: string;
+  is_available: boolean;
+};
+
+export type PublicBenefits = {
+  subscription: PublicSubscription | null;
+  credits: PublicCredit[];
 };
 
 export class ApiError extends Error {
@@ -1238,6 +1343,16 @@ export async function getTenantSettings(): Promise<TenantSettings> {
   return authenticatedRequest<TenantSettings>("/api/v1/tenants/settings");
 }
 
+export async function getTenantAppearance(): Promise<{
+  theme_primary_color: string;
+  locale: "pt-BR" | "en-US" | "es-ES";
+}> {
+  return authenticatedRequest<{
+    theme_primary_color: string;
+    locale: "pt-BR" | "en-US" | "es-ES";
+  }>("/api/v1/tenants/appearance");
+}
+
 export async function getWhatsAppConnection(): Promise<WhatsAppConnection> {
   return authenticatedRequest<WhatsAppConnection>(
     "/api/v1/whatsapp/connection",
@@ -1252,6 +1367,17 @@ export async function connectWhatsApp(input: {
 }): Promise<WhatsAppConnection> {
   return authenticatedRequest<WhatsAppConnection>(
     "/api/v1/whatsapp/connection",
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export async function connectWhatsAppTestNumber(input: {
+  phone_number_id: string;
+  waba_id: string;
+  access_token: string;
+}): Promise<WhatsAppConnection> {
+  return authenticatedRequest<WhatsAppConnection>(
+    "/api/v1/whatsapp/test-connection",
     { method: "POST", body: JSON.stringify(input) },
   );
 }
@@ -1308,6 +1434,8 @@ type CreateClientInput = {
   address_city?: string | null;
   address_state?: string | null;
   notes?: string | null;
+  whatsapp_opt_in?: boolean;
+  automation_paused?: boolean;
 };
 
 export async function createClient(input: CreateClientInput): Promise<Client> {
@@ -1332,6 +1460,8 @@ type UpdateClientInput = {
   notes?: string | null;
   score?: number;
   is_blocked?: boolean;
+  whatsapp_opt_in?: boolean;
+  automation_paused?: boolean;
 };
 
 export async function updateClient(
@@ -1607,6 +1737,14 @@ export async function getFinancialAccounts(): Promise<FinancialAccount[]> {
   return authenticatedRequest<FinancialAccount[]>("/api/v1/finance/accounts");
 }
 
+export async function getFinancialAccountOptions(): Promise<
+  FinancialAccountOption[]
+> {
+  return authenticatedRequest<FinancialAccountOption[]>(
+    "/api/v1/finance/accounts/options",
+  );
+}
+
 export async function createFinancialAccount(input: {
   name: string;
   type: "CASH" | "BANK";
@@ -1763,10 +1901,13 @@ export async function confirmAdminPayment(
 
 export type CreateInventoryItemInput = {
   name: string;
+  sku?: string | null;
+  kind?: InventoryItemKind;
   unit: string;
   quantity: string;
   min_quantity: string;
   unit_cost: string;
+  sale_price?: string;
   commission_percentage?: string | null;
   commission_base?: "GROSS" | "NET";
   is_active?: boolean;
@@ -1774,9 +1915,12 @@ export type CreateInventoryItemInput = {
 
 type UpdateInventoryItemInput = {
   name?: string;
+  sku?: string | null;
+  kind?: InventoryItemKind;
   unit?: string;
   min_quantity?: string;
   unit_cost?: string;
+  sale_price?: string;
   commission_percentage?: string | null;
   commission_base?: "GROSS" | "NET";
   is_active?: boolean;
@@ -1811,26 +1955,49 @@ export async function deleteInventoryItem(id: string): Promise<void> {
   });
 }
 
+export type StockMovementInput = {
+  kind: StockMovement["kind"];
+  quantity: string;
+  reason?: string | null;
+  document_type?: StockDocumentType | null;
+  document_number?: string | null;
+  document_series?: string | null;
+  supplier_name?: string | null;
+  supplier_tax_id?: string | null;
+  issue_date?: string | null;
+  total_amount?: string | null;
+  payment_method?: StockPaymentMethod | null;
+  access_key?: string | null;
+};
+
 export async function addStockMovement(
   itemId: string,
-  input: {
-    kind: StockMovement["kind"];
-    quantity: string;
-    reason?: string | null;
-    document_type?: StockDocumentType | null;
-    document_number?: string | null;
-    document_series?: string | null;
-    supplier_name?: string | null;
-    supplier_tax_id?: string | null;
-    issue_date?: string | null;
-    total_amount?: string | null;
-    payment_method?: StockPaymentMethod | null;
-    access_key?: string | null;
-  },
+  input: StockMovementInput,
 ): Promise<StockMovement> {
   return authenticatedRequest<StockMovement>(
     `/api/v1/inventory/${itemId}/movements`,
     { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export async function updateStockMovement(
+  itemId: string,
+  movementId: string,
+  input: StockMovementInput,
+): Promise<StockMovement> {
+  return authenticatedRequest<StockMovement>(
+    `/api/v1/inventory/${itemId}/movements/${movementId}`,
+    { method: "PATCH", body: JSON.stringify(input) },
+  );
+}
+
+export async function deleteStockMovement(
+  itemId: string,
+  movementId: string,
+): Promise<void> {
+  await authenticatedRequest<void>(
+    `/api/v1/inventory/${itemId}/movements/${movementId}`,
+    { method: "DELETE" },
   );
 }
 
@@ -1866,11 +2033,13 @@ type UpdatePayrollInput = {
 export async function getPayroll(
   fromDate: string,
   toDate: string,
+  settlement?: PayrollSettlement,
 ): Promise<PayrollEntry[]> {
   const params = new URLSearchParams({
     from_date: fromDate,
     to_date: toDate,
   });
+  if (settlement) params.set("settlement", settlement);
   return authenticatedRequest<PayrollEntry[]>(
     `/api/v1/payroll?${params.toString()}`,
   );
@@ -1899,6 +2068,49 @@ export async function deletePayroll(id: string): Promise<void> {
   await authenticatedRequest<void>(`/api/v1/payroll/${id}`, {
     method: "DELETE",
   });
+}
+
+export async function getPartnerPayrollSummary(
+  fromDate: string,
+  toDate: string,
+): Promise<PartnerSummaryItem[]> {
+  const params = new URLSearchParams({
+    from_date: fromDate,
+    to_date: toDate,
+  });
+  return authenticatedRequest<PartnerSummaryItem[]>(
+    `/api/v1/payroll/partners/summary?${params.toString()}`,
+  );
+}
+
+export const getPartnerSummary = getPartnerPayrollSummary;
+
+export async function getPartnerStatement(
+  userId: string,
+  fromDate: string,
+  toDate: string,
+): Promise<PartnerStatement> {
+  const params = new URLSearchParams({
+    from_date: fromDate,
+    to_date: toDate,
+  });
+  return authenticatedRequest<PartnerStatement>(
+    `/api/v1/payroll/partners/${encodeURIComponent(userId)}/statement?${params.toString()}`,
+  );
+}
+
+export async function getPartnerStatementCsv(
+  userId: string,
+  fromDate: string,
+  toDate: string,
+): Promise<string> {
+  const params = new URLSearchParams({
+    from_date: fromDate,
+    to_date: toDate,
+  });
+  return authenticatedText(
+    `/api/v1/payroll/partners/${encodeURIComponent(userId)}/statement.csv?${params.toString()}`,
+  );
 }
 
 export async function getTitheSummary(
@@ -1966,7 +2178,7 @@ export async function getAiSummary(date?: string): Promise<AiSummary> {
 
 export type AiDraft = {
   id: string;
-  kind: "schedule" | "reschedule" | "cancel";
+  kind: "schedule" | "reschedule" | "cancel" | "expense";
   summary: string;
 };
 
@@ -1978,12 +2190,20 @@ export type AiCommandResult = {
 
 export type AiCommandConfirmation = {
   message: string;
+  kind?: "appointment" | "expense" | string;
   appointment_id: string;
   status: string;
   starts_at: string;
   service_name: string;
   client_name: string;
   collaborator_name: string;
+  expense_id?: string | null;
+  expense_amount?: string | number | null;
+  expense_category?: string | null;
+  expense_description?: string | null;
+  expense_competence_date?: string | null;
+  expense_cash_date?: string | null;
+  expense_status?: string | null;
 };
 
 export async function sendAiCommand(
@@ -2107,6 +2327,20 @@ export async function runBirthdayCredits(): Promise<BirthdayCreditRun> {
   return authenticatedRequest<BirthdayCreditRun>(
     "/api/v1/ai/birthday-credits/run",
     { method: "POST" },
+  );
+}
+
+export type WaitingRoomItem = {
+  id: string;
+  client_display_name: string;
+  starts_at: string;
+  checked_in_at: string;
+};
+
+export async function getWaitingRoom(date: string): Promise<WaitingRoomItem[]> {
+  const params = new URLSearchParams({ date });
+  return authenticatedRequest<WaitingRoomItem[]>(
+    `/api/v1/appointments/waiting-room?${params.toString()}`,
   );
 }
 
@@ -2324,5 +2558,65 @@ export async function confirmMockPublicPayment(
   return request<PublicPaymentConfirm>(
     `/api/v1/public/${encodeURIComponent(slug)}/payments/${encodeURIComponent(paymentId)}/mock-confirm?${params.toString()}`,
     { method: "POST" },
+  );
+}
+
+export async function getPublicAppointments(
+  slug: string,
+  token: string,
+): Promise<PublicSelfAppointment[]> {
+  const params = new URLSearchParams({ t: token });
+  return request<PublicSelfAppointment[]>(
+    `/api/v1/public/${encodeURIComponent(slug)}/appointments?${params.toString()}`,
+  );
+}
+
+export async function getPublicBenefits(
+  slug: string,
+  token: string,
+): Promise<PublicBenefits> {
+  const params = new URLSearchParams({ t: token });
+  return request<PublicBenefits>(
+    `/api/v1/public/${encodeURIComponent(slug)}/benefits?${params.toString()}`,
+  );
+}
+
+export async function confirmPublicOwnAppointment(
+  slug: string,
+  token: string,
+  appointmentId: string,
+): Promise<PublicSelfAppointment> {
+  const params = new URLSearchParams({ t: token });
+  return request<PublicSelfAppointment>(
+    `/api/v1/public/${encodeURIComponent(slug)}/appointments/${encodeURIComponent(appointmentId)}/confirm?${params.toString()}`,
+    { method: "POST" },
+  );
+}
+
+export async function cancelPublicOwnAppointment(
+  slug: string,
+  token: string,
+  appointmentId: string,
+): Promise<PublicSelfAppointment> {
+  const params = new URLSearchParams({ t: token });
+  return request<PublicSelfAppointment>(
+    `/api/v1/public/${encodeURIComponent(slug)}/appointments/${encodeURIComponent(appointmentId)}/cancel?${params.toString()}`,
+    { method: "POST" },
+  );
+}
+
+export async function reschedulePublicOwnAppointment(
+  slug: string,
+  token: string,
+  appointmentId: string,
+  startsAt: string,
+): Promise<PublicSelfAppointment> {
+  const params = new URLSearchParams({ t: token });
+  return request<PublicSelfAppointment>(
+    `/api/v1/public/${encodeURIComponent(slug)}/appointments/${encodeURIComponent(appointmentId)}/reschedule?${params.toString()}`,
+    {
+      method: "POST",
+      body: JSON.stringify({ starts_at: startsAt }),
+    },
   );
 }

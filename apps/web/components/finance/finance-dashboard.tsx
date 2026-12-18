@@ -1,8 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   createFinancialAccount,
@@ -14,6 +22,7 @@ import {
   getCommissions,
   getDre,
   getFinanceCsv,
+  getFinancialAccountOptions,
   getFinancialAccounts,
   getFinancialEntries,
   getMe,
@@ -25,6 +34,7 @@ import {
   type CommissionSummary,
   type Dre,
   type FinancialAccount,
+  type FinancialAccountOption,
   type FinancialCategory,
   type FinancialEntry,
   type FinancialEntryType,
@@ -32,24 +42,25 @@ import {
   type SalesSummary,
 } from "@/lib/api";
 import { formatDateLabel, formatTime, todayInTenant } from "@/lib/agenda";
-import { buildDreRows } from "@/lib/finance";
+import { buildDreRows, employmentTypeBadgeKey } from "@/lib/finance";
 import { formatPrice } from "@/lib/public";
 
-const CATEGORY_LABEL: Record<FinancialCategory, string> = {
-  SERVICE: "Serviço",
-  PACKAGE: "Pacote",
-  SUBSCRIPTION: "Assinatura",
-  PRODUCT: "Produto",
-  OTHER_INCOME: "Outra receita",
-  TAX: "Imposto",
-  CARD_FEE: "Taxa de cartão",
-  SUPPLIES: "Insumos",
-  COMMISSION: "Comissão",
-  RENT: "Aluguel",
-  UTILITY: "Contas fixas",
-  MARKETING: "Marketing",
-  PAYROLL: "Folha/pró-labore",
-  OTHER_EXPENSE: "Outra despesa",
+const CATEGORY_KEY: Record<FinancialCategory, string> = {
+  SERVICE: "finance.category.SERVICE",
+  PACKAGE: "finance.category.PACKAGE",
+  SUBSCRIPTION: "finance.category.SUBSCRIPTION",
+  PRODUCT: "finance.category.PRODUCT",
+  OTHER_INCOME: "finance.category.OTHER_INCOME",
+  TAX: "finance.category.TAX",
+  CARD_FEE: "finance.category.CARD_FEE",
+  SUPPLIES: "finance.category.SUPPLIES",
+  COMMISSION: "finance.category.COMMISSION",
+  RENT: "finance.category.RENT",
+  UTILITY: "finance.category.UTILITY",
+  MARKETING: "finance.category.MARKETING",
+  PAYROLL: "finance.category.PAYROLL",
+  PARTNER_PAYOUT: "finance.category.PARTNER_PAYOUT",
+  OTHER_EXPENSE: "finance.category.OTHER_EXPENSE",
 };
 
 const INCOME_CATEGORIES: FinancialCategory[] = [
@@ -60,7 +71,7 @@ const INCOME_CATEGORIES: FinancialCategory[] = [
   "OTHER_INCOME",
 ];
 const EXPENSE_CATEGORIES = (
-  Object.keys(CATEGORY_LABEL) as FinancialCategory[]
+  Object.keys(CATEGORY_KEY) as FinancialCategory[]
 ).filter((category) => !INCOME_CATEGORIES.includes(category));
 
 export type FinanceSection =
@@ -71,49 +82,65 @@ export type FinanceSection =
   | "commissions"
   | "sales";
 
+const ADMIN_SECTIONS: FinanceSection[] = ["entries", "commissions", "sales"];
+
 const SECTION_META: Record<
   FinanceSection,
-  { title: string; description: string }
+  { titleKey: string; descriptionKey: string }
 > = {
   cashflow: {
-    title: "Fluxo de caixa",
-    description:
-      "Abertura, entradas, saídas e saldo realizado no período.",
+    titleKey: "finance.section.cashflow.title",
+    descriptionKey: "finance.section.cashflow.description",
   },
   dre: {
-    title: "DRE simplificada",
-    description:
-      "Receita, deduções, custos, despesas e lucro por competência.",
+    titleKey: "finance.section.dre.title",
+    descriptionKey: "finance.section.dre.description",
   },
   entries: {
-    title: "Lançamentos",
-    description:
-      "Contas a pagar/receber, baixa de títulos e classificação por categoria.",
+    titleKey: "finance.section.entries.title",
+    descriptionKey: "finance.section.entries.description",
   },
   accounts: {
-    title: "Contas e caixa",
-    description:
-      "Cadastro de caixas/contas bancárias e saldo atual de cada uma.",
+    titleKey: "finance.section.accounts.title",
+    descriptionKey: "finance.section.accounts.description",
   },
   commissions: {
-    title: "Comissões",
-    description:
-      "Comissões apuradas por profissional nos atendimentos concluídos.",
+    titleKey: "finance.section.commissions.title",
+    descriptionKey: "finance.section.commissions.description",
   },
   sales: {
-    title: "Vendas",
-    description:
-      "Valor bruto, custo, comissão e líquido por atendimento concluído.",
+    titleKey: "finance.section.sales.title",
+    descriptionKey: "finance.section.sales.description",
   },
 };
 
+const DRE_ROW_LABEL_KEY: Record<string, string> = {
+  "Receita bruta": "finance.dre.row.grossRevenue",
+  "(-) Deduções e taxas": "finance.dre.row.deductions",
+  "(-) Custos e insumos": "finance.dre.row.costs",
+  "(-) Despesas operacionais": "finance.dre.row.operatingExpenses",
+  "(=) Lucro líquido": "finance.dre.row.netProfit",
+  "Comissões apuradas": "finance.dre.row.commissionsAccrued",
+  "Dízimo": "finance.dre.row.tithe",
+  "Oferta": "finance.dre.row.offering",
+  "Após dízimo/oferta": "finance.dre.row.afterTithe",
+};
+
 export function FinanceDashboard({ section }: { section: FinanceSection }) {
-  const meta = SECTION_META[section];
+  const { t } = useI18n();
+  const tRef = useRef(t);
+  const meta = {
+    title: t(SECTION_META[section].titleKey),
+    description: t(SECTION_META[section].descriptionKey),
+  };
   const today = todayInTenant();
   const [me, setMe] = useState<Me | null>(null);
   const [fromDate, setFromDate] = useState(`${today.slice(0, 7)}-01`);
   const [toDate, setToDate] = useState(today);
   const [accounts, setAccounts] = useState<FinancialAccount[]>([]);
+  const [accountOptions, setAccountOptions] = useState<
+    FinancialAccountOption[]
+  >([]);
   const [balances, setBalances] = useState<AccountBalance[]>([]);
   const [entries, setEntries] = useState<FinancialEntry[]>([]);
   const [cash, setCash] = useState<CashFlow | null>(null);
@@ -127,7 +154,9 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [accountName, setAccountName] = useState("Caixa principal");
+  const [accountName, setAccountName] = useState(() =>
+    t("finance.accounts.defaultName"),
+  );
   const [accountType, setAccountType] = useState<"CASH" | "BANK">("CASH");
   const [initialBalance, setInitialBalance] = useState("0.00");
   const [editingAccount, setEditingAccount] =
@@ -162,46 +191,82 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
     () => entries.filter((entry) => entry.category === "COMMISSION"),
     [entries],
   );
+  const selectAccounts = useMemo<{ id: string; name: string }[]>(
+    () => (isOwner ? accounts : accountOptions),
+    [isOwner, accounts, accountOptions],
+  );
+
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   const load = useCallback(async () => {
+    if (!me) return;
+    if (me.role === "COLLABORATOR") {
+      setLoading(false);
+      return;
+    }
+    if (me.role === "ADMIN" && !ADMIN_SECTIONS.includes(section)) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      const [
-        accountData,
-        balanceData,
-        entryData,
-        cashData,
-        dreData,
-        commissionData,
-        salesData,
-      ] = await Promise.all([
-        getFinancialAccounts(),
-        getAccountBalances(),
-        getFinancialEntries(fromDate, toDate),
-        getCashFlow(fromDate, toDate),
-        getDre(fromDate, toDate),
-        getCommissions(fromDate, toDate),
-        getSales(fromDate, toDate),
-      ]);
-      setAccounts(accountData);
-      setBalances(balanceData);
-      setEntries(entryData);
-      setCash(cashData);
-      setDre(dreData);
-      setCommissions(commissionData);
-      setSales(salesData);
-      if (accountData.length > 0 && !entryAccount) {
-        setEntryAccount(accountData[0].id);
+      if (me.role === "ADMIN") {
+        const [optionData, entryData, commissionData, salesData] =
+          await Promise.all([
+            getFinancialAccountOptions(),
+            getFinancialEntries(fromDate, toDate),
+            getCommissions(fromDate, toDate),
+            getSales(fromDate, toDate),
+          ]);
+        setAccountOptions(optionData);
+        setEntries(entryData);
+        setCommissions(commissionData);
+        setSales(salesData);
+        if (optionData.length > 0) {
+          setEntryAccount((current) => current || optionData[0].id);
+        }
+      } else {
+        const [
+          accountData,
+          balanceData,
+          entryData,
+          cashData,
+          dreData,
+          commissionData,
+          salesData,
+        ] = await Promise.all([
+          getFinancialAccounts(),
+          getAccountBalances(),
+          getFinancialEntries(fromDate, toDate),
+          getCashFlow(fromDate, toDate),
+          getDre(fromDate, toDate),
+          getCommissions(fromDate, toDate),
+          getSales(fromDate, toDate),
+        ]);
+        setAccounts(accountData);
+        setBalances(balanceData);
+        setEntries(entryData);
+        setCash(cashData);
+        setDre(dreData);
+        setCommissions(commissionData);
+        setSales(salesData);
+        if (accountData.length > 0) {
+          setEntryAccount((current) => current || accountData[0].id);
+        }
       }
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao carregar financeiro.",
+        err instanceof ApiError
+          ? err.message
+          : tRef.current("finance.loadError"),
       );
     } finally {
       setLoading(false);
     }
-  }, [fromDate, toDate, entryAccount]);
+  }, [fromDate, me, section, toDate]);
 
   useEffect(() => {
     getMe()
@@ -234,10 +299,16 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
       }
       cancelAccountEdit();
       await load();
-      setNotice(editingAccount ? "Conta atualizada." : "Conta criada.");
+      setNotice(
+        editingAccount
+          ? t("finance.accounts.updated")
+          : t("finance.accounts.created"),
+      );
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao salvar conta.",
+        err instanceof ApiError
+          ? err.message
+          : t("finance.accounts.saveError"),
       );
     } finally {
       setSaving(false);
@@ -254,22 +325,30 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
 
   function cancelAccountEdit() {
     setEditingAccount(null);
-    setAccountName("Caixa principal");
+    setAccountName(t("finance.accounts.defaultName"));
     setAccountType("CASH");
     setInitialBalance("0.00");
   }
 
   async function handleDeleteAccount(account: FinancialAccount) {
-    if (!window.confirm(`Excluir a conta ${account.name}?`)) return;
+    if (
+      !window.confirm(
+        t("finance.accounts.confirmDelete", { name: account.name }),
+      )
+    ) {
+      return;
+    }
     setError(null);
     try {
       await deleteFinancialAccount(account.id);
       if (editingAccount?.id === account.id) cancelAccountEdit();
       await load();
-      setNotice("Conta excluída.");
+      setNotice(t("finance.accounts.deleted"));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao excluir conta.",
+        err instanceof ApiError
+          ? err.message
+          : t("finance.accounts.deleteError"),
       );
     }
   }
@@ -279,7 +358,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
     setError(null);
     setNotice(null);
     if (!entryAccount) {
-      setError("Cadastre uma conta antes de lançar.");
+      setError(t("finance.accounts.needAccountEntry"));
       return;
     }
     setSaving(true);
@@ -308,10 +387,16 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
       }
       cancelEntryEdit();
       await load();
-      setNotice(editingEntry ? "Lançamento atualizado." : "Lançamento registrado.");
+      setNotice(
+        editingEntry
+          ? t("finance.entries.updated")
+          : t("finance.entries.created"),
+      );
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao salvar lançamento.",
+        err instanceof ApiError
+          ? err.message
+          : t("finance.entries.saveError"),
       );
     } finally {
       setSaving(false);
@@ -333,7 +418,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
 
   function cancelEntryEdit() {
     setEditingEntry(null);
-    setEntryAccount(accounts[0]?.id ?? "");
+    setEntryAccount(selectAccounts[0]?.id ?? "");
     setEntryType("INCOME");
     setEntryCategory("SERVICE");
     setEntryDescription("");
@@ -344,16 +429,26 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
   }
 
   async function handleDeleteEntry(entry: FinancialEntry) {
-    if (!window.confirm(`Excluir o lançamento "${entry.description}"?`)) return;
+    if (
+      !window.confirm(
+        t("finance.entries.confirmDelete", {
+          description: entry.description,
+        }),
+      )
+    ) {
+      return;
+    }
     setError(null);
     try {
       await deleteFinancialEntry(entry.id);
       if (editingEntry?.id === entry.id) cancelEntryEdit();
       await load();
-      setNotice("Lançamento excluído.");
+      setNotice(t("finance.entries.deleted"));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao excluir lançamento.",
+        err instanceof ApiError
+          ? err.message
+          : t("finance.entries.deleteError"),
       );
     }
   }
@@ -363,7 +458,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
     setError(null);
     setNotice(null);
     if (!entryAccount) {
-      setError("Cadastre uma conta antes de lançar a comissão.");
+      setError(t("finance.accounts.needAccountCommission"));
       return;
     }
     const collaborator = commissions?.items.find(
@@ -372,8 +467,10 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
     const description =
       commissionDescription.trim() ||
       (collaborator
-        ? `Comissão — ${collaborator.collaborator_name}`
-        : "Comissão");
+        ? t("finance.commissions.autoDescription", {
+            name: collaborator.collaborator_name,
+          })
+        : t("finance.commissions.defaultDescription"));
     setSaving(true);
     try {
       await createFinancialEntry({
@@ -390,10 +487,12 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
       setCommissionDescription("");
       setCommissionAmount("0.00");
       await load();
-      setNotice("Comissão lançada no financeiro.");
+      setNotice(t("finance.commissions.createdNotice"));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao lançar comissão.",
+        err instanceof ApiError
+          ? err.message
+          : t("finance.commissions.createError"),
       );
     } finally {
       setSaving(false);
@@ -410,12 +509,15 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
       await load();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao baixar lançamento.",
+        err instanceof ApiError
+          ? err.message
+          : t("finance.entries.markPaidError"),
       );
     }
   }
 
   async function handleExport() {
+    if (!isOwner) return;
     setError(null);
     try {
       const csv = await getFinanceCsv(fromDate, toDate);
@@ -428,16 +530,34 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
       URL.revokeObjectURL(url);
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao exportar CSV.",
+        err instanceof ApiError
+          ? err.message
+          : t("finance.exportError"),
       );
     }
   }
 
-  if (!isOwner && me) {
+  if (me && me.role === "COLLABORATOR") {
     return (
       <AppShell>
         <div className="page">
-          <p className="error">Apenas o dono/gestor acessa o financeiro.</p>
+          <p className="error">{t("finance.restricted")}</p>
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (me && me.role === "ADMIN" && !ADMIN_SECTIONS.includes(section)) {
+    return (
+      <AppShell>
+        <div className="page">
+          <header className="page-header">
+            <div>
+              <h1>{meta.title}</h1>
+              <p>{meta.description}</p>
+            </div>
+          </header>
+          <p className="error">{t("finance.adminRestrictedSection")}</p>
         </div>
       </AppShell>
     );
@@ -456,25 +576,29 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
           {section !== "accounts" ? (
             <div className="page-actions finance-datebar">
               <input
-                aria-label="De"
+                aria-label={t("finance.date.from")}
                 type="date"
                 value={fromDate}
                 onChange={(event) => setFromDate(event.target.value)}
               />
-              <span className="muted-small">até</span>
+              <span className="muted-small">
+                {t("finance.date.until")}
+              </span>
               <input
-                aria-label="Até"
+                aria-label={t("finance.date.to")}
                 type="date"
                 value={toDate}
                 onChange={(event) => setToDate(event.target.value)}
               />
-              <button
-                className="button button-ghost button-small"
-                type="button"
-                onClick={handleExport}
-              >
-                Exportar CSV
-              </button>
+              {isOwner ? (
+                <button
+                  className="button button-ghost button-small"
+                  type="button"
+                  onClick={handleExport}
+                >
+                  {t("finance.exportCsv")}
+                </button>
+              ) : null}
             </div>
           ) : null}
         </header>
@@ -485,32 +609,48 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
         {section === "cashflow" ? (
           <section className="stats">
             <article className="stat">
-              <div className="stat-label">Saldo de abertura</div>
+              <div className="stat-label">
+                {t("finance.cashflow.openingBalance")}
+              </div>
               <div className="stat-value">
                 {formatPrice(cash?.opening_balance ?? null)}
               </div>
-              <div className="stat-note">Caixa + contas no início do período</div>
+              <div className="stat-note">
+                {t("finance.cashflow.openingNote")}
+              </div>
             </article>
             <article className="stat">
-              <div className="stat-label">Entradas</div>
+              <div className="stat-label">
+                {t("finance.cashflow.inflows")}
+              </div>
               <div className="stat-value">
                 {formatPrice(cash?.inflows ?? null)}
               </div>
-              <div className="stat-note">Recebimentos realizados</div>
+              <div className="stat-note">
+                {t("finance.cashflow.inflowsNote")}
+              </div>
             </article>
             <article className="stat">
-              <div className="stat-label">Saídas</div>
+              <div className="stat-label">
+                {t("finance.cashflow.outflows")}
+              </div>
               <div className="stat-value">
                 {formatPrice(cash?.outflows ?? null)}
               </div>
-              <div className="stat-note">Pagamentos realizados</div>
+              <div className="stat-note">
+                {t("finance.cashflow.outflowsNote")}
+              </div>
             </article>
             <article className="stat">
-              <div className="stat-label">Saldo final</div>
+              <div className="stat-label">
+                {t("finance.cashflow.closingBalance")}
+              </div>
               <div className="stat-value">
                 {formatPrice(cash?.closing_balance ?? null)}
               </div>
-              <div className="stat-note">Regime de caixa</div>
+              <div className="stat-note">
+                {t("finance.cashflow.closingNote")}
+              </div>
             </article>
           </section>
         ) : null}
@@ -519,37 +659,41 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
           <div className="finance-grid">
             <section className="panel">
               <div className="panel-title">
-                <h2>Fluxo de caixa</h2>
+                <h2>{t("finance.cashflow.title")}</h2>
                 <span className="muted-small">
                   {formatDateLabel(fromDate)} — {formatDateLabel(toDate)}
                 </span>
               </div>
               {loading ? (
-                <p className="table-empty">Carregando…</p>
+                <p className="table-empty">
+                  {t("finance.cashflow.loading")}
+                </p>
               ) : (
                 <table className="data-table finance-summary">
                   <tbody>
                     <tr>
-                      <td>Abertura</td>
+                      <td>{t("finance.cashflow.opening")}</td>
                       <td className="price-cell">
                         {formatPrice(cash?.opening_balance ?? null)}
                       </td>
                     </tr>
                     <tr>
-                      <td>Entradas realizadas</td>
+                      <td>{t("finance.cashflow.realizedInflows")}</td>
                       <td className="price-cell positive">
                         + {formatPrice(cash?.inflows ?? null)}
                       </td>
                     </tr>
                     <tr>
-                      <td>Saídas realizadas</td>
+                      <td>{t("finance.cashflow.realizedOutflows")}</td>
                       <td className="price-cell negative">
                         − {formatPrice(cash?.outflows ?? null)}
                       </td>
                     </tr>
                     <tr>
                       <td>
-                        <strong>Saldo final</strong>
+                        <strong>
+                          {t("finance.cashflow.closingBalance")}
+                        </strong>
                       </td>
                       <td className="price-cell">
                         <strong>
@@ -568,19 +712,25 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
           <div className="finance-grid">
             <section className="panel">
               <div className="panel-title">
-                <h2>DRE simplificada</h2>
+                <h2>{t("finance.dre.title")}</h2>
                 {dre?.tithe_enabled ? (
-                  <span className="pill pill-active">Dízimo ativo</span>
+                  <span className="pill pill-active">
+                    {t("finance.dre.titheActive")}
+                  </span>
                 ) : null}
               </div>
               {loading || !dre ? (
-                <p className="table-empty">Carregando…</p>
+                <p className="table-empty">{t("finance.dre.loading")}</p>
               ) : (
                 <table className="data-table finance-summary">
                   <tbody>
                     {dreRows.map((row) => (
                       <tr key={row.label}>
-                        <td>{row.label}</td>
+                        <td>
+                          {DRE_ROW_LABEL_KEY[row.label]
+                            ? t(DRE_ROW_LABEL_KEY[row.label])
+                            : row.label}
+                        </td>
                         <td
                           className={`price-cell ${
                             row.negative
@@ -606,19 +756,25 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
           <div className="admin-grid finance-grid">
             <section className="panel">
               <div className="panel-title">
-                <h2>Contas e saldos</h2>
-                <span className="muted-small">{balances.length} conta(s)</span>
+                <h2>{t("finance.accounts.title")}</h2>
+                <span className="muted-small">
+                  {t("finance.accounts.count", {
+                    count: balances.length,
+                  })}
+                </span>
               </div>
               {balances.length === 0 ? (
-                <p className="table-empty">Nenhuma conta cadastrada.</p>
+                <p className="table-empty">
+                  {t("finance.accounts.empty")}
+                </p>
               ) : (
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Conta</th>
-                      <th>Tipo</th>
-                      <th>Saldo inicial</th>
-                      <th>Saldo atual</th>
+                      <th>{t("finance.accounts.colAccount")}</th>
+                      <th>{t("finance.accounts.colType")}</th>
+                      <th>{t("finance.accounts.colInitialBalance")}</th>
+                      <th>{t("finance.accounts.colCurrentBalance")}</th>
                       <th />
                     </tr>
                   </thead>
@@ -628,7 +784,11 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                         <td>
                           <strong>{account.name}</strong>
                         </td>
-                        <td>{account.type === "CASH" ? "Caixa" : "Banco"}</td>
+                        <td>
+                          {account.type === "CASH"
+                            ? t("finance.accounts.typeCash")
+                            : t("finance.accounts.typeBank")}
+                        </td>
                         <td className="price-cell">
                           {formatPrice(account.initial_balance)}
                         </td>
@@ -647,7 +807,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                                 if (found) startAccountEdit(found);
                               }}
                             >
-                              Editar
+                              {t("finance.accounts.edit")}
                             </button>
                             <button
                               className="button button-ghost button-small button-danger"
@@ -659,7 +819,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                                 if (found) void handleDeleteAccount(found);
                               }}
                             >
-                              Excluir
+                              {t("finance.accounts.delete")}
                             </button>
                           </div>
                         </td>
@@ -672,20 +832,26 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
 
             <section className="panel">
               <div className="panel-title">
-                <h2>{editingAccount ? "Editar conta" : "Nova conta"}</h2>
+                <h2>
+                  {editingAccount
+                    ? t("finance.accounts.editTitle")
+                    : t("finance.accounts.newTitle")}
+                </h2>
                 {editingAccount ? (
                   <button
                     className="button button-ghost button-small"
                     type="button"
                     onClick={cancelAccountEdit}
                   >
-                    Cancelar edição
+                    {t("finance.accounts.cancelEdit")}
                   </button>
                 ) : null}
               </div>
               <form onSubmit={handleSaveAccount}>
                 <div className="field">
-                  <label htmlFor="account-name">Nome</label>
+                  <label htmlFor="account-name">
+                    {t("finance.accounts.name")}
+                  </label>
                   <input
                     id="account-name"
                     value={accountName}
@@ -695,7 +861,9 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                 </div>
                 <div className="form-grid">
                   <div className="field">
-                    <label htmlFor="account-type">Tipo</label>
+                    <label htmlFor="account-type">
+                      {t("finance.accounts.type")}
+                    </label>
                     <select
                       id="account-type"
                       value={accountType}
@@ -704,12 +872,18 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                       }
                       disabled={Boolean(editingAccount)}
                     >
-                      <option value="CASH">Caixa</option>
-                      <option value="BANK">Banco</option>
+                      <option value="CASH">
+                        {t("finance.accounts.typeCash")}
+                      </option>
+                      <option value="BANK">
+                        {t("finance.accounts.typeBank")}
+                      </option>
                     </select>
                   </div>
                   <div className="field">
-                    <label htmlFor="account-balance">Saldo inicial (R$)</label>
+                    <label htmlFor="account-balance">
+                      {t("finance.accounts.initialBalance")}
+                    </label>
                     <input
                       id="account-balance"
                       value={initialBalance}
@@ -722,15 +896,15 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                 </div>
                 {editingAccount ? (
                   <p className="muted-small">
-                    Tipo e saldo inicial não são alterados após o cadastro.
+                    {t("finance.accounts.editNote")}
                   </p>
                 ) : null}
                 <button className="button" type="submit" disabled={saving}>
                   {saving
-                    ? "Salvando…"
+                    ? t("finance.accounts.saving")
                     : editingAccount
-                      ? "Salvar alterações"
-                      : "Criar conta"}
+                      ? t("finance.accounts.saveChanges")
+                      : t("finance.accounts.create")}
                 </button>
               </form>
             </section>
@@ -741,21 +915,27 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
           <div className="admin-grid finance-grid">
             <section className="panel">
               <div className="panel-title">
-                <h2>Lançamentos</h2>
-                <span className="muted-small">{entries.length} no período</span>
+                <h2>{t("finance.entries.title")}</h2>
+                <span className="muted-small">
+                  {t("finance.entries.count", {
+                    count: entries.length,
+                  })}
+                </span>
               </div>
             {entries.length === 0 ? (
-              <p className="table-empty">Nenhum lançamento no período.</p>
+              <p className="table-empty">
+                {t("finance.entries.empty")}
+              </p>
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Competência</th>
-                      <th>Descrição</th>
-                      <th>Categoria</th>
-                      <th>Valor</th>
-                      <th>Status</th>
+                      <th>{t("finance.entries.colCompetence")}</th>
+                      <th>{t("finance.entries.colDescription")}</th>
+                      <th>{t("finance.entries.colCategory")}</th>
+                      <th>{t("finance.entries.colAmount")}</th>
+                      <th>{t("finance.entries.colStatus")}</th>
                       <th />
                     </tr>
                   </thead>
@@ -767,12 +947,14 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                           <strong>{entry.description}</strong>
                           {entry.cash_date ? (
                             <div className="muted-small">
-                              caixa {formatDateLabel(entry.cash_date)}
+                              {t("finance.entries.cashDateShort", {
+                                date: formatDateLabel(entry.cash_date),
+                              })}
                             </div>
                           ) : null}
                         </td>
                         <td className="muted-small">
-                          {CATEGORY_LABEL[entry.category]}
+                          {t(CATEGORY_KEY[entry.category])}
                         </td>
                         <td
                           className={`price-cell ${
@@ -788,7 +970,9 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                               entry.status === "PAID" ? "pill-active" : ""
                             }`}
                           >
-                            {entry.status === "PAID" ? "Realizado" : "Pendente"}
+                            {entry.status === "PAID"
+                              ? t("finance.entries.statusPaid")
+                              : t("finance.entries.statusPending")}
                           </span>
                         </td>
                         <td>
@@ -798,7 +982,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                               type="button"
                               onClick={() => startEntryEdit(entry)}
                             >
-                              Editar
+                              {t("finance.entries.edit")}
                             </button>
                             {entry.status === "PENDING" ? (
                               <button
@@ -806,7 +990,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                                 type="button"
                                 onClick={() => markPaid(entry)}
                               >
-                                Baixar
+                                {t("finance.entries.markPaid")}
                               </button>
                             ) : null}
                             <button
@@ -814,7 +998,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                               type="button"
                               onClick={() => handleDeleteEntry(entry)}
                             >
-                              Excluir
+                              {t("finance.entries.delete")}
                             </button>
                           </div>
                         </td>
@@ -828,28 +1012,34 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
 
           <section className="panel">
             <div className="panel-title">
-              <h2>{editingEntry ? "Editar lançamento" : "Novo lançamento"}</h2>
+              <h2>
+                {editingEntry
+                  ? t("finance.entries.editTitle")
+                  : t("finance.entries.newTitle")}
+              </h2>
               {editingEntry ? (
                 <button
                   className="button button-ghost button-small"
                   type="button"
                   onClick={cancelEntryEdit}
                 >
-                  Cancelar edição
+                  {t("finance.entries.cancelEdit")}
                 </button>
               ) : null}
             </div>
             <form onSubmit={handleSaveEntry}>
               <div className="field">
-                <label htmlFor="entry-account">Conta</label>
+                <label htmlFor="entry-account">
+                  {t("finance.entries.account")}
+                </label>
                 <select
                   id="entry-account"
                   value={entryAccount}
                   onChange={(event) => setEntryAccount(event.target.value)}
                   required
                 >
-                  <option value="">Selecione…</option>
-                  {accounts.map((account) => (
+                  <option value="">{t("finance.entries.select")}</option>
+                  {selectAccounts.map((account) => (
                     <option key={account.id} value={account.id}>
                       {account.name}
                     </option>
@@ -858,7 +1048,9 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
               </div>
               <div className="form-grid">
                 <div className="field">
-                  <label htmlFor="entry-type">Tipo</label>
+                  <label htmlFor="entry-type">
+                    {t("finance.entries.type")}
+                  </label>
                   <select
                     id="entry-type"
                     value={entryType}
@@ -871,12 +1063,18 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                     }}
                     disabled={Boolean(editingEntry)}
                   >
-                    <option value="INCOME">Entrada</option>
-                    <option value="EXPENSE">Saída</option>
+                    <option value="INCOME">
+                      {t("finance.entries.typeIncome")}
+                    </option>
+                    <option value="EXPENSE">
+                      {t("finance.entries.typeExpense")}
+                    </option>
                   </select>
                 </div>
                 <div className="field">
-                  <label htmlFor="entry-category">Categoria</label>
+                  <label htmlFor="entry-category">
+                    {t("finance.entries.category")}
+                  </label>
                   <select
                     id="entry-category"
                     value={entryCategory}
@@ -888,14 +1086,16 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                   >
                     {categories.map((category) => (
                       <option key={category} value={category}>
-                        {CATEGORY_LABEL[category]}
+                        {t(CATEGORY_KEY[category])}
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
               <div className="field">
-                <label htmlFor="entry-description">Descrição</label>
+                <label htmlFor="entry-description">
+                  {t("finance.entries.description")}
+                </label>
                 <input
                   id="entry-description"
                   value={entryDescription}
@@ -905,7 +1105,9 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
               </div>
               <div className="form-grid">
                 <div className="field">
-                  <label htmlFor="entry-amount">Valor (R$)</label>
+                  <label htmlFor="entry-amount">
+                    {t("finance.entries.amount")}
+                  </label>
                   <input
                     id="entry-amount"
                     value={entryAmount}
@@ -914,7 +1116,9 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="entry-competence">Competência</label>
+                  <label htmlFor="entry-competence">
+                    {t("finance.entries.competence")}
+                  </label>
                   <input
                     id="entry-competence"
                     type="date"
@@ -923,7 +1127,9 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="entry-status">Status</label>
+                  <label htmlFor="entry-status">
+                    {t("finance.entries.status")}
+                  </label>
                   <select
                     id="entry-status"
                     value={entryStatus}
@@ -931,13 +1137,19 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                       setEntryStatus(event.target.value as "PENDING" | "PAID")
                     }
                   >
-                    <option value="PAID">Realizado</option>
-                    <option value="PENDING">Pendente</option>
+                    <option value="PAID">
+                      {t("finance.entries.statusPaid")}
+                    </option>
+                    <option value="PENDING">
+                      {t("finance.entries.statusPending")}
+                    </option>
                   </select>
                 </div>
                 {entryStatus === "PAID" ? (
                   <div className="field">
-                    <label htmlFor="entry-cash">Data de caixa</label>
+                    <label htmlFor="entry-cash">
+                      {t("finance.entries.cashDate")}
+                    </label>
                     <input
                       id="entry-cash"
                       type="date"
@@ -949,10 +1161,10 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
               </div>
               <button className="button" type="submit" disabled={saving}>
                 {saving
-                  ? "Salvando…"
+                  ? t("finance.entries.saving")
                   : editingEntry
-                    ? "Salvar alterações"
-                    : "Registrar lançamento"}
+                    ? t("finance.entries.saveChanges")
+                    : t("finance.entries.create")}
               </button>
             </form>
           </section>
@@ -964,28 +1176,33 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
             <div className="admin-grid finance-grid">
               <section className="panel">
                 <div className="panel-title">
-                  <h2>Comissões apuradas</h2>
+                  <h2>{t("finance.commissions.title")}</h2>
                   <span className="muted-small">
-                    Total {formatPrice(commissions?.total ?? null)}
+                    {t("finance.commissions.total", {
+                      amount:
+                        formatPrice(commissions?.total ?? null) ?? "",
+                    })}
                   </span>
                 </div>
                 <p className="muted-small commission-hint">
-                  Cálculo automático sobre atendimentos concluídos. As regras
-                  por profissional ficam em{" "}
-                  <a href="/equipe">Equipe &amp; Comissões</a>.
+                  {t("finance.commissions.hintBefore")}
+                  <a href="/equipe">
+                    {t("finance.commissions.hintLink")}
+                  </a>
+                  {t("finance.commissions.hintAfter")}
                 </p>
                 {!commissions || commissions.items.length === 0 ? (
                   <p className="table-empty">
-                    Nenhum atendimento concluído no período.
+                    {t("finance.commissions.empty")}
                   </p>
                 ) : (
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th>Profissional</th>
-                        <th>Agenda / Vendas</th>
-                        <th>Receita</th>
-                        <th>Comissão</th>
+                        <th>{t("finance.commissions.colProfessional")}</th>
+                        <th>{t("finance.commissions.colScheduleSales")}</th>
+                        <th>{t("finance.commissions.colRevenue")}</th>
+                        <th>{t("finance.commissions.colCommission")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -993,6 +1210,15 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                         <tr key={item.collaborator_id}>
                           <td>
                             <strong>{item.collaborator_name}</strong>
+                            <div className="muted-small">
+                              <span className="pill">
+                                {t(
+                                  employmentTypeBadgeKey(
+                                    item.employment_type,
+                                  ),
+                                )}
+                              </span>
+                            </div>
                           </td>
                           <td>
                             {item.completed_appointments} / {item.completed_sales}
@@ -1012,19 +1238,23 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
 
               <section className="panel">
                 <div className="panel-title">
-                  <h2>Registrar comissão</h2>
+                  <h2>{t("finance.commissions.formTitle")}</h2>
                 </div>
                 <form onSubmit={handleCreateCommission}>
                   <div className="field">
-                    <label htmlFor="commission-account">Conta/caixa</label>
+                    <label htmlFor="commission-account">
+                      {t("finance.commissions.account")}
+                    </label>
                     <select
                       id="commission-account"
                       value={entryAccount}
                       onChange={(event) => setEntryAccount(event.target.value)}
                       required
                     >
-                      <option value="">Selecione…</option>
-                      {accounts.map((account) => (
+                      <option value="">
+                        {t("finance.commissions.select")}
+                      </option>
+                      {selectAccounts.map((account) => (
                         <option key={account.id} value={account.id}>
                           {account.name}
                         </option>
@@ -1033,7 +1263,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                   </div>
                   <div className="field">
                     <label htmlFor="commission-collaborator">
-                      Profissional (opcional)
+                      {t("finance.commissions.professional")}
                     </label>
                     <select
                       id="commission-collaborator"
@@ -1042,7 +1272,9 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                         setCommissionCollaborator(event.target.value)
                       }
                     >
-                      <option value="">Sem vínculo / outro</option>
+                      <option value="">
+                        {t("finance.commissions.unlinked")}
+                      </option>
                       {(commissions?.items ?? []).map((item) => (
                         <option
                           key={item.collaborator_id}
@@ -1055,7 +1287,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                   </div>
                   <div className="field">
                     <label htmlFor="commission-description">
-                      Descrição (opcional)
+                      {t("finance.commissions.description")}
                     </label>
                     <input
                       id="commission-description"
@@ -1063,12 +1295,16 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                       onChange={(event) =>
                         setCommissionDescription(event.target.value)
                       }
-                      placeholder="Ex.: comissão do atendimento de hoje"
+                      placeholder={t(
+                        "finance.commissions.descriptionPlaceholder",
+                      )}
                     />
                   </div>
                   <div className="form-grid">
                     <div className="field">
-                      <label htmlFor="commission-amount">Valor (R$)</label>
+                      <label htmlFor="commission-amount">
+                        {t("finance.commissions.amount")}
+                      </label>
                       <input
                         id="commission-amount"
                         value={commissionAmount}
@@ -1080,7 +1316,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                     </div>
                     <div className="field">
                       <label htmlFor="commission-competence">
-                        Competência
+                        {t("finance.commissions.competence")}
                       </label>
                       <input
                         id="commission-competence"
@@ -1092,7 +1328,9 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                       />
                     </div>
                     <div className="field">
-                      <label htmlFor="commission-status">Status</label>
+                      <label htmlFor="commission-status">
+                        {t("finance.commissions.status")}
+                      </label>
                       <select
                         id="commission-status"
                         value={commissionStatus}
@@ -1102,13 +1340,19 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                           )
                         }
                       >
-                        <option value="PAID">Pago</option>
-                        <option value="PENDING">Pendente</option>
+                        <option value="PAID">
+                          {t("finance.commissions.statusPaid")}
+                        </option>
+                        <option value="PENDING">
+                          {t("finance.commissions.statusPending")}
+                        </option>
                       </select>
                     </div>
                     {commissionStatus === "PAID" ? (
                       <div className="field">
-                        <label htmlFor="commission-cash">Data de caixa</label>
+                        <label htmlFor="commission-cash">
+                          {t("finance.commissions.cashDate")}
+                        </label>
                         <input
                           id="commission-cash"
                           type="date"
@@ -1121,7 +1365,9 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                     ) : null}
                   </div>
                   <button className="button" type="submit" disabled={saving}>
-                    {saving ? "Lançando…" : "Lançar comissão"}
+                    {saving
+                      ? t("finance.commissions.submitting")
+                      : t("finance.commissions.submit")}
                   </button>
                 </form>
               </section>
@@ -1130,24 +1376,26 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
             <div className="finance-grid">
               <section className="panel">
                 <div className="panel-title">
-                  <h2>Comissões lançadas no período</h2>
+                  <h2>{t("finance.commissions.periodTitle")}</h2>
                   <span className="muted-small">
-                    {commissionEntries.length} lançamento(s)
+                    {t("finance.commissions.periodCount", {
+                      count: commissionEntries.length,
+                    })}
                   </span>
                 </div>
                 {commissionEntries.length === 0 ? (
                   <p className="table-empty">
-                    Nenhuma comissão lançada no período.
+                    {t("finance.commissions.periodEmpty")}
                   </p>
                 ) : (
                   <div className="table-wrap">
                     <table className="data-table">
                       <thead>
                         <tr>
-                          <th>Competência</th>
-                          <th>Descrição</th>
-                          <th>Valor</th>
-                          <th>Status</th>
+                          <th>{t("finance.commissions.colCompetence")}</th>
+                          <th>{t("finance.commissions.colDescription")}</th>
+                          <th>{t("finance.commissions.colAmount")}</th>
+                          <th>{t("finance.commissions.colStatus")}</th>
                           <th />
                         </tr>
                       </thead>
@@ -1159,7 +1407,9 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                               <strong>{entry.description}</strong>
                               {entry.cash_date ? (
                                 <div className="muted-small">
-                                  caixa {formatDateLabel(entry.cash_date)}
+                                  {t("finance.entries.cashDateShort", {
+                                    date: formatDateLabel(entry.cash_date),
+                                  })}
                                 </div>
                               ) : null}
                             </td>
@@ -1173,8 +1423,10 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                                 }`}
                               >
                                 {entry.status === "PAID"
-                                  ? "Pago"
-                                  : "Pendente"}
+                                  ? t("finance.commissions.statusPaid")
+                                  : t(
+                                      "finance.commissions.statusPending",
+                                    )}
                               </span>
                             </td>
                             <td>
@@ -1185,7 +1437,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                                     type="button"
                                     onClick={() => markPaid(entry)}
                                   >
-                                    Baixar
+                                    {t("finance.commissions.markPaid")}
                                   </button>
                                 ) : null}
                                 <button
@@ -1193,7 +1445,7 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
                                   type="button"
                                   onClick={() => handleDeleteEntry(entry)}
                                 >
-                                  Excluir
+                                  {t("finance.commissions.delete")}
                                 </button>
                               </div>
                             </td>
@@ -1212,24 +1464,27 @@ export function FinanceDashboard({ section }: { section: FinanceSection }) {
           <div className="finance-grid">
             <section className="panel">
               <div className="panel-title">
-                <h2>Valor líquido por venda</h2>
+                <h2>{t("finance.sales.title")}</h2>
                 <span className="muted-small">
-                  Líquido {formatPrice(sales?.net_total ?? null)}
+                  {t("finance.sales.netTotal", {
+                    amount:
+                      formatPrice(sales?.net_total ?? null) ?? "",
+                  })}
                 </span>
               </div>
               {!sales || sales.items.length === 0 ? (
                 <p className="table-empty">
-                  Nenhuma venda concluída no período.
+                  {t("finance.sales.empty")}
                 </p>
               ) : (
                 <div className="table-wrap">
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th>Horário</th>
-                        <th>Cliente</th>
-                        <th>Bruto</th>
-                        <th>Líquido</th>
+                        <th>{t("finance.sales.colTime")}</th>
+                        <th>{t("finance.sales.colClient")}</th>
+                        <th>{t("finance.sales.colGross")}</th>
+                        <th>{t("finance.sales.colNet")}</th>
                       </tr>
                     </thead>
                     <tbody>

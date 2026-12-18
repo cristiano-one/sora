@@ -1,9 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   createTitheDelivery,
@@ -17,6 +24,8 @@ import { formatDateOnly, todayInTenant } from "@/lib/agenda";
 import { formatPrice } from "@/lib/public";
 
 export default function TithePage() {
+  const { t } = useI18n();
+  const tRef = useRef(t);
   const today = todayInTenant();
   const [fromDate, setFromDate] = useState(`${today.slice(0, 7)}-01`);
   const [toDate, setToDate] = useState(today);
@@ -31,6 +40,10 @@ export default function TithePage() {
   const [competence, setCompetence] = useState(today);
   const [note, setNote] = useState("");
 
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -43,7 +56,7 @@ export default function TithePage() {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Falha ao carregar dízimo e oferta.",
+          : tRef.current("finance.tithe.loadError"),
       );
     } finally {
       setLoading(false);
@@ -57,7 +70,9 @@ export default function TithePage() {
         if (active) setMe(data);
       })
       .catch(() => {
-        if (active) setError("Sessão expirada.");
+        if (active) {
+          setError(tRef.current("finance.tithe.sessionExpired"));
+        }
       });
     return () => {
       active = false;
@@ -83,12 +98,12 @@ export default function TithePage() {
       });
       setNote("");
       await load();
-      setNotice("Entrega registrada.");
+      setNotice(t("finance.tithe.deliveryRecorded"));
     } catch (err) {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Falha ao registrar entrega.",
+          : t("finance.tithe.saveError"),
       );
     } finally {
       setSaving(false);
@@ -96,14 +111,16 @@ export default function TithePage() {
   }
 
   async function handleDelete(id: string) {
-    if (!window.confirm("Excluir esta entrega?")) return;
+    if (!window.confirm(t("finance.tithe.confirmDelete"))) return;
     setError(null);
     try {
       await deleteTitheDelivery(id);
       await load();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao excluir entrega.",
+        err instanceof ApiError
+          ? err.message
+          : t("finance.tithe.deleteError"),
       );
     }
   }
@@ -116,17 +133,14 @@ export default function TithePage() {
       <div className="page">
         <header className="page-header">
           <div>
-            <h1>Dízimo &amp; oferta</h1>
-            <p>
-              Provisão calculada pela DRE, entregas realizadas e saldo a
-              entregar no período.
-            </p>
+            <h1>{t("finance.tithe.title")}</h1>
+            <p>{t("finance.tithe.subtitle")}</p>
           </div>
         </header>
 
         <section className="panel finance-filter">
           <div className="field">
-            <label htmlFor="tithe-from">De</label>
+            <label htmlFor="tithe-from">{t("finance.tithe.from")}</label>
             <input
               id="tithe-from"
               type="date"
@@ -135,7 +149,7 @@ export default function TithePage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="tithe-to">Até</label>
+            <label htmlFor="tithe-to">{t("finance.tithe.to")}</label>
             <input
               id="tithe-to"
               type="date"
@@ -144,7 +158,7 @@ export default function TithePage() {
             />
           </div>
           <button className="button" type="button" onClick={() => load()}>
-            Atualizar
+            {t("finance.tithe.refresh")}
           </button>
         </section>
 
@@ -152,82 +166,101 @@ export default function TithePage() {
         {notice ? <p className="public-notice">{notice}</p> : null}
 
         {me && !isOwner ? (
-          <p className="error">Acesso exclusivo do dono/gestor.</p>
+          <p className="error">{t("finance.tithe.restricted")}</p>
         ) : loading ? (
-          <p className="table-empty">Carregando…</p>
+          <p className="table-empty">{t("finance.tithe.loading")}</p>
         ) : dre && !dre.tithe_enabled ? (
           <section className="panel">
-            <h2>Dízimo e oferta desativados</h2>
+            <h2>{t("finance.tithe.disabledTitle")}</h2>
             <p className="subtitle">
-              Ative a opção em Configurações para calcular a provisão e
-              registrar entregas.
+              {t("finance.tithe.disabledDescription")}
             </p>
             <Link
               className="button button-ghost button-small"
               href="/configuracoes"
             >
-              Abrir configurações
+              {t("finance.tithe.openSettings")}
             </Link>
           </section>
         ) : dre && summary ? (
           <>
             <section className="stats">
               <article className="stat">
-                <div className="stat-label">Lucro líquido</div>
+                <div className="stat-label">
+                  {t("finance.tithe.netProfit")}
+                </div>
                 <div className="stat-value">
                   {formatPrice(dre.net_profit)}
                 </div>
                 <div className="stat-note">
-                  Base de {dre.tithe_percentage}% para o dízimo
+                  {t("finance.tithe.titheBaseNote", {
+                    percentage: dre.tithe_percentage,
+                  })}
                 </div>
               </article>
               <article className="stat">
-                <div className="stat-label">Provisão dízimo</div>
+                <div className="stat-label">
+                  {t("finance.tithe.titheProvision")}
+                </div>
                 <div className="stat-value">
                   {formatPrice(dre.tithe_amount)}
                 </div>
                 <div className="stat-note">
-                  Entregue {formatPrice(summary.delivered_tithe)}
+                  {t("finance.tithe.delivered", {
+                    amount:
+                      formatPrice(summary.delivered_tithe) ?? "",
+                  })}
                 </div>
               </article>
               <article className="stat">
-                <div className="stat-label">Provisão oferta</div>
+                <div className="stat-label">
+                  {t("finance.tithe.offeringProvision")}
+                </div>
                 <div className="stat-value">
                   {formatPrice(dre.offering_amount)}
                 </div>
                 <div className="stat-note">
-                  Entregue {formatPrice(summary.delivered_offering)}
+                  {t("finance.tithe.delivered", {
+                    amount:
+                      formatPrice(summary.delivered_offering) ?? "",
+                  })}
                 </div>
               </article>
               <article className="stat">
-                <div className="stat-label">A entregar</div>
+                <div className="stat-label">
+                  {t("finance.tithe.pending")}
+                </div>
                 <div className="stat-value">
                   {formatPrice(summary.pending_tithe)} +{" "}
                   {formatPrice(summary.pending_offering)}
                 </div>
-                <div className="stat-note">Dízimo + oferta pendentes</div>
+                <div className="stat-note">
+                  {t("finance.tithe.pendingNote")}
+                </div>
               </article>
             </section>
 
             <div className="admin-grid section-gap">
               <section className="panel">
                 <div className="panel-title">
-                  <h2>Entregas</h2>
+                  <h2>{t("finance.tithe.deliveries")}</h2>
                   <span className="muted-small">
                     {summary.deliveries.length}
                   </span>
                 </div>
                 {summary.deliveries.length === 0 ? (
-                  <p className="table-empty">Nenhuma entrega registrada.</p>
+                  <p className="table-empty">
+                    {t("finance.tithe.noDeliveries")}
+                  </p>
                 ) : (
                   <div className="table-wrap">
                     <table className="data-table">
                       <thead>
                         <tr>
-                          <th>Competência</th>
-                          <th>Dízimo</th>
-                          <th>Oferta</th>
-                          <th>Observação</th>
+                          <th>{t("finance.tithe.colCompetence")}</th>
+                          <th>{t("finance.tithe.colTithe")}</th>
+                          <th>{t("finance.tithe.colOffering")}</th>
+                          <th>{t("finance.tithe.colNote")}</th>
                           <th />
                         </tr>
                       </thead>
@@ -250,7 +283,7 @@ export default function TithePage() {
                                 type="button"
                                 onClick={() => handleDelete(delivery.id)}
                               >
-                                Excluir
+                                {t("finance.tithe.delete")}
                               </button>
                             </td>
                           </tr>
@@ -263,11 +296,13 @@ export default function TithePage() {
 
               <section className="panel">
                 <div className="panel-title">
-                  <h2>Registrar entrega</h2>
+                  <h2>{t("finance.tithe.registerTitle")}</h2>
                 </div>
                 <form onSubmit={handleSubmit}>
                   <div className="field">
-                    <label htmlFor="tithe-competence">Competência</label>
+                    <label htmlFor="tithe-competence">
+                      {t("finance.tithe.competence")}
+                    </label>
                     <input
                       id="tithe-competence"
                       type="date"
@@ -280,7 +315,9 @@ export default function TithePage() {
                   </div>
                   <div className="form-grid">
                     <div className="field">
-                      <label htmlFor="tithe-value">Dízimo (R$)</label>
+                      <label htmlFor="tithe-value">
+                        {t("finance.tithe.titheValue")}
+                      </label>
                       <input
                         id="tithe-value"
                         inputMode="decimal"
@@ -291,7 +328,9 @@ export default function TithePage() {
                       />
                     </div>
                     <div className="field">
-                      <label htmlFor="offering-value">Oferta (R$)</label>
+                      <label htmlFor="offering-value">
+                        {t("finance.tithe.offeringValue")}
+                      </label>
                       <input
                         id="offering-value"
                         inputMode="decimal"
@@ -303,7 +342,9 @@ export default function TithePage() {
                     </div>
                   </div>
                   <div className="field">
-                    <label htmlFor="tithe-note">Observação</label>
+                    <label htmlFor="tithe-note">
+                      {t("finance.tithe.note")}
+                    </label>
                     <input
                       id="tithe-note"
                       value={note}
@@ -312,7 +353,9 @@ export default function TithePage() {
                     />
                   </div>
                   <button className="button" type="submit" disabled={saving}>
-                    {saving ? "Registrando…" : "Registrar entrega"}
+                    {saving
+                      ? t("finance.tithe.registering")
+                      : t("finance.tithe.register")}
                   </button>
                 </form>
               </section>

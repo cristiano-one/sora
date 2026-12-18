@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   addLgpdConsent,
@@ -18,6 +19,7 @@ import {
   getMe,
   presignAttachment,
   applyClientCredit,
+  updateClient,
   type Client,
   type ClientCredit,
   type ClientCreditUsage,
@@ -35,6 +37,7 @@ function fileSize(bytes: number): string {
 }
 
 export default function MedicalRecordPage() {
+  const { t } = useI18n();
   const params = useParams<{ id: string }>();
   const clientId = Array.isArray(params.id) ? params.id[0] : params.id;
   const [client, setClient] = useState<Client | null>(null);
@@ -51,6 +54,7 @@ export default function MedicalRecordPage() {
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [preferenceBusy, setPreferenceBusy] = useState<string | null>(null);
   const [attachmentBusy, setAttachmentBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -76,7 +80,7 @@ export default function MedicalRecordPage() {
           setError(
             err instanceof ApiError
               ? err.message
-              : "Falha ao carregar prontuário.",
+              : t("ops.clients.detail.loadError"),
           );
         }
       })
@@ -86,7 +90,7 @@ export default function MedicalRecordPage() {
     return () => {
       active = false;
     };
-  }, [clientId]);
+  }, [clientId, t]);
 
   useEffect(() => {
     if (!clientId || (role !== "OWNER" && role !== "ADMIN")) return;
@@ -127,13 +131,41 @@ export default function MedicalRecordPage() {
       setTitle("");
       setNotes("");
       await loadRecords();
-      setNotice("Evolução registrada.");
+      setNotice(t("ops.clients.detail.recordSaved"));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao salvar evolução.",
+        err instanceof ApiError
+          ? err.message
+          : t("ops.clients.detail.saveRecordError"),
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleTogglePreference(
+    field: "whatsapp_opt_in" | "automation_paused",
+  ) {
+    if (!clientId || !client) return;
+    setError(null);
+    setNotice(null);
+    setPreferenceBusy(field);
+    try {
+      const changes =
+        field === "whatsapp_opt_in"
+          ? { whatsapp_opt_in: !client.whatsapp_opt_in }
+          : { automation_paused: !client.automation_paused };
+      const updated = await updateClient(clientId, changes);
+      setClient(updated);
+      setNotice(t("ops.clients.detail.preferencesUpdated"));
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : t("ops.clients.detail.updatePrefsError"),
+      );
+    } finally {
+      setPreferenceBusy(null);
     }
   }
 
@@ -146,12 +178,12 @@ export default function MedicalRecordPage() {
         terms_version: "v1",
         purposes: ["health_data", "appointment_management"],
       });
-      setNotice("Consentimento LGPD registrado.");
+      setNotice(t("ops.clients.detail.consentSaved"));
     } catch (err) {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Falha ao registrar consentimento.",
+          : t("ops.clients.detail.consentError"),
       );
     }
   }
@@ -173,17 +205,17 @@ export default function MedicalRecordPage() {
         body: file,
       });
       if (!upload.ok) {
-        throw new Error("Falha no upload do arquivo.");
+        throw new Error(t("ops.clients.detail.uploadError"));
       }
       await loadRecords();
-      setNotice("Anexo enviado.");
+      setNotice(t("ops.clients.detail.attached"));
     } catch (err) {
       setError(
         err instanceof ApiError
           ? err.message
           : err instanceof Error
             ? err.message
-            : "Falha ao anexar arquivo.",
+            : t("ops.clients.detail.attachError"),
       );
     } finally {
       setAttachmentBusy(null);
@@ -201,7 +233,9 @@ export default function MedicalRecordPage() {
       window.open(data.url, "_blank", "noopener,noreferrer");
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao abrir anexo.",
+        err instanceof ApiError
+          ? err.message
+          : t("ops.clients.detail.openAttachmentError"),
       );
     }
   }
@@ -217,7 +251,8 @@ export default function MedicalRecordPage() {
     try {
       const data = await getAttachmentUrl(clientId, record.id, attachmentId);
       const response = await fetch(data.url, { cache: "no-store" });
-      if (!response.ok) throw new Error("Falha ao baixar anexo.");
+      if (!response.ok)
+        throw new Error(t("ops.clients.detail.downloadError"));
       const blob = await response.blob();
       const objectUrl = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -233,7 +268,9 @@ export default function MedicalRecordPage() {
         window.open(data.url, "_blank", "noopener,noreferrer");
       } catch {
         setError(
-          err instanceof ApiError ? err.message : "Falha ao baixar anexo.",
+          err instanceof ApiError
+            ? err.message
+            : t("ops.clients.detail.downloadError"),
         );
       }
     } finally {
@@ -247,17 +284,24 @@ export default function MedicalRecordPage() {
     filename: string,
   ) {
     if (!clientId) return;
-    if (!window.confirm(`Excluir o anexo "${filename}"?`)) return;
+    if (
+      !window.confirm(
+        t("ops.clients.detail.deleteAttachmentConfirm", { filename }),
+      )
+    )
+      return;
     setError(null);
     setNotice(null);
     setAttachmentBusy(record.id);
     try {
       await deleteAttachment(clientId, record.id, attachmentId);
       await loadRecords();
-      setNotice("Anexo excluído.");
+      setNotice(t("ops.clients.detail.attachmentDeleted"));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao excluir anexo.",
+        err instanceof ApiError
+          ? err.message
+          : t("ops.clients.detail.deleteAttachmentError"),
       );
     } finally {
       setAttachmentBusy(null);
@@ -289,10 +333,12 @@ export default function MedicalRecordPage() {
         setSelectedCreditId("");
         setCreditAmount("0.00");
       }
-      setNotice("Crédito aplicado.");
+      setNotice(t("ops.clients.detail.creditApplied"));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao aplicar crédito.",
+        err instanceof ApiError
+          ? err.message
+          : t("ops.clients.detail.applyCreditError"),
       );
     }
   }
@@ -304,7 +350,7 @@ export default function MedicalRecordPage() {
     return (
       <AppShell>
         <div className="page">
-          <p className="table-empty">Carregando prontuário…</p>
+          <p className="table-empty">{t("ops.clients.detail.loading")}</p>
         </div>
       </AppShell>
     );
@@ -314,9 +360,11 @@ export default function MedicalRecordPage() {
     return (
       <AppShell>
         <div className="page">
-          <p className="error">{error ?? "Cliente não encontrado."}</p>
+          <p className="error">
+            {error ?? t("ops.clients.detail.notFound")}
+          </p>
           <Link className="button button-ghost" href="/clientes">
-            Voltar para clientes
+            {t("ops.clients.detail.backToClients")}
           </Link>
         </div>
       </AppShell>
@@ -329,13 +377,19 @@ export default function MedicalRecordPage() {
         <header className="page-header">
           <div>
             <div className="muted-small">
-              <Link href="/clientes">Clientes</Link> / prontuário
+              <Link href="/clientes">
+                {t("ops.clients.detail.breadcrumbClients")}
+              </Link>{" "}
+              / {t("ops.clients.detail.breadcrumbRecord")}
             </div>
             <h1>{client.full_name}</h1>
             <p>
               {client.phone}
-              {client.email ? ` · ${client.email}` : ""} · Score {client.score}
-              {client.is_blocked ? " · Bloqueado" : ""}
+              {client.email ? ` · ${client.email}` : ""} ·{" "}
+              {t("ops.clients.detail.score", { score: client.score })}
+              {client.is_blocked
+                ? ` · ${t("ops.clients.detail.blocked")}`
+                : ""}
             </p>
           </div>
           <div className="page-actions">
@@ -344,10 +398,10 @@ export default function MedicalRecordPage() {
               type="button"
               onClick={handleConsent}
             >
-              Registrar consentimento LGPD
+              {t("ops.clients.detail.registerConsent")}
             </button>
             <Link className="button button-ghost button-small" href="/clientes">
-              Voltar
+              {t("common.back")}
             </Link>
           </div>
         </header>
@@ -358,23 +412,23 @@ export default function MedicalRecordPage() {
         <section className="panel">
           <div className="panel-title">
             <div>
-              <h2>Dados do cliente</h2>
+              <h2>{t("ops.clients.detail.clientDataTitle")}</h2>
               <span className="muted-small">
-                Perfil e informações administrativas.
+                {t("ops.clients.detail.clientDataSubtitle")}
               </span>
             </div>
           </div>
           <div className="client-profile-grid">
             <div>
-              <span>Data de nascimento</span>
+              <span>{t("ops.clients.detail.birthDate")}</span>
               <strong>
                 {client.birth_date
                   ? formatDateOnly(client.birth_date)
-                  : "Não informada"}
+                  : t("ops.clients.detail.birthDateNotProvided")}
               </strong>
             </div>
             <div>
-              <span>Endereço</span>
+              <span>{t("ops.clients.detail.address")}</span>
               <strong>
                 {[
                   client.address_street,
@@ -386,27 +440,100 @@ export default function MedicalRecordPage() {
                   client.address_zip,
                 ]
                   .filter(Boolean)
-                  .join(", ") || "Não informado"}
+                  .join(", ") || t("ops.clients.detail.addressNotProvided")}
               </strong>
             </div>
             <div className="client-profile-notes">
-              <span>Observações</span>
-              <strong>{client.notes?.trim() || "Nenhuma observação."}</strong>
+              <span>{t("ops.clients.detail.notes")}</span>
+              <strong>
+                {client.notes?.trim() || t("ops.clients.detail.noNotes")}
+              </strong>
             </div>
           </div>
+
+          {isManager ? (
+            <div className="client-preferences">
+              <h3 className="form-section-title">
+                {t("ops.clients.detail.automationTitle")}
+              </h3>
+              <div className="client-preference-list">
+                <div className="client-preference-row">
+                  <div>
+                    <strong>
+                      {t("ops.clients.detail.whatsappMessages")}
+                    </strong>
+                    <span>
+                      {client.whatsapp_opt_in
+                        ? t("ops.clients.detail.optInActive")
+                        : t("ops.clients.detail.optOutActive")}
+                    </span>
+                  </div>
+                  <button
+                    className={`button button-ghost button-small ${
+                      client.whatsapp_opt_in ? "button-active" : ""
+                    }`}
+                    type="button"
+                    disabled={preferenceBusy !== null}
+                    onClick={() => handleTogglePreference("whatsapp_opt_in")}
+                  >
+                    {preferenceBusy === "whatsapp_opt_in"
+                      ? t("common.saving")
+                      : client.whatsapp_opt_in
+                        ? t("ops.clients.detail.activateOptOut")
+                        : t("ops.clients.detail.activateOptIn")}
+                  </button>
+                </div>
+                <div className="client-preference-row">
+                  <div>
+                    <strong>
+                      {t("ops.clients.detail.automationPausedLabel")}
+                    </strong>
+                    <span>
+                      {client.automation_paused
+                        ? t("ops.clients.detail.automationPausedState")
+                        : t("ops.clients.detail.automationActiveState")}
+                    </span>
+                  </div>
+                  <button
+                    className={`button button-ghost button-small ${
+                      client.automation_paused ? "button-active" : ""
+                    }`}
+                    type="button"
+                    disabled={preferenceBusy !== null}
+                    onClick={() =>
+                      handleTogglePreference("automation_paused")
+                    }
+                  >
+                    {preferenceBusy === "automation_paused"
+                      ? t("common.saving")
+                      : client.automation_paused
+                        ? t("ops.clients.detail.resumeAutomation")
+                        : t("ops.clients.detail.pauseAutomation")}
+                  </button>
+                </div>
+              </div>
+              <p className="muted-small">
+                {t("ops.clients.detail.auditNote")}
+              </p>
+            </div>
+          ) : null}
         </section>
 
         {medicalEnabled ? (
           <div className="admin-grid">
             <section className="panel">
               <div className="panel-title">
-                <h2>Evolução clínica</h2>
+                <h2>{t("ops.clients.detail.clinicalEvolutionTitle")}</h2>
                 <span className="muted-small">
-                  {records.length} registro(s)
+                  {t("ops.clients.detail.recordsCount", {
+                    count: records.length,
+                  })}
                 </span>
               </div>
             {records.length === 0 ? (
-              <p className="table-empty">Nenhuma evolução registrada.</p>
+              <p className="table-empty">
+                {t("ops.clients.detail.noRecords")}
+              </p>
             ) : (
               records.map((record) => (
                 <article className="medical-record" key={record.id}>
@@ -436,7 +563,7 @@ export default function MedicalRecordPage() {
                                 openAttachment(record, attachment.id)
                               }
                             >
-                              Abrir
+                              {t("ops.clients.detail.open")}
                             </button>
                             <button
                               className="button button-ghost button-small"
@@ -450,7 +577,7 @@ export default function MedicalRecordPage() {
                                 )
                               }
                             >
-                              Baixar
+                              {t("ops.clients.detail.download")}
                             </button>
                             {isManager ? (
                               <button
@@ -465,7 +592,7 @@ export default function MedicalRecordPage() {
                                   )
                                 }
                               >
-                                Excluir
+                                {t("ops.clients.detail.delete")}
                               </button>
                             ) : null}
                           </div>
@@ -476,8 +603,8 @@ export default function MedicalRecordPage() {
 
                   <label className="attachment-upload">
                     {attachmentBusy === record.id
-                      ? "Enviando…"
-                      : "Anexar foto/documento"}
+                      ? t("ops.clients.detail.sending")
+                      : t("ops.clients.detail.attachFile")}
                     <input
                       type="file"
                       accept="image/jpeg,image/png,application/pdf"
@@ -496,22 +623,28 @@ export default function MedicalRecordPage() {
 
           <section className="panel">
             <div className="panel-title">
-              <h2>Nova evolução</h2>
+              <h2>{t("ops.clients.detail.newEvolutionTitle")}</h2>
             </div>
             <form onSubmit={handleCreateRecord}>
               <div className="field">
-                <label htmlFor="record-title">Título</label>
+                <label htmlFor="record-title">
+                  {t("ops.clients.detail.recordTitle")}
+                </label>
                 <input
                   id="record-title"
                   value={title}
                   onChange={(event) => setTitle(event.target.value)}
-                  placeholder="Ex.: avaliação pós-atendimento"
+                  placeholder={t(
+                    "ops.clients.detail.recordTitlePlaceholder",
+                  )}
                   required
                   maxLength={255}
                 />
               </div>
               <div className="field">
-                <label htmlFor="record-notes">Notas clínicas</label>
+                <label htmlFor="record-notes">
+                  {t("ops.clients.detail.recordNotes")}
+                </label>
                 <textarea
                   id="record-notes"
                   value={notes}
@@ -522,24 +655,23 @@ export default function MedicalRecordPage() {
                 />
               </div>
               <button className="button" type="submit" disabled={saving}>
-                {saving ? "Salvando…" : "Registrar evolução"}
+                {saving
+                  ? t("common.saving")
+                  : t("ops.clients.detail.saveRecord")}
               </button>
             </form>
             <p className="muted-small medical-note-help">
-              As notas são cifradas no banco. Anexos usam bucket privado e URLs
-              temporárias de 60 segundos.
+              {t("ops.clients.detail.medicalHelp")}
             </p>
           </section>
           </div>
         ) : (
           <section className="panel">
             <div className="panel-title">
-              <h2>Prontuário não habilitado</h2>
+              <h2>{t("ops.clients.detail.medicalDisabledTitle")}</h2>
             </div>
             <p className="subtitle">
-              O perfil deste negócio não utiliza prontuário clínico. Agenda,
-              clientes, pacotes, assinaturas, estoque, financeiro e SORA IA
-              continuam disponíveis.
+              {t("ops.clients.detail.medicalDisabledText")}
             </p>
           </section>
         )}
@@ -547,14 +679,16 @@ export default function MedicalRecordPage() {
         {isManager ? (
           <section className="panel section-gap">
             <div className="panel-title">
-              <h2>Créditos do cliente</h2>
+              <h2>{t("ops.clients.detail.creditsTitle")}</h2>
               <span className="muted-small">
-                {credits.filter((item) => item.is_available).length} disponível(is)
+                {t("ops.clients.detail.creditsAvailableCount", {
+                  count: credits.filter((item) => item.is_available).length,
+                })}
               </span>
             </div>
             {credits.length === 0 ? (
               <p className="table-empty">
-                Nenhum crédito gerado para este cliente.
+                {t("ops.clients.detail.noCredits")}
               </p>
             ) : (
               <div className="admin-grid">
@@ -563,12 +697,12 @@ export default function MedicalRecordPage() {
                     <table className="data-table">
                       <thead>
                         <tr>
-                          <th>Motivo</th>
-                          <th>Valor</th>
-                          <th>Usado</th>
-                          <th>Saldo</th>
-                          <th>Validade</th>
-                          <th>Status</th>
+                          <th>{t("ops.clients.detail.colReason")}</th>
+                          <th>{t("ops.clients.detail.colValue")}</th>
+                          <th>{t("ops.clients.detail.colUsed")}</th>
+                          <th>{t("ops.clients.detail.colBalance")}</th>
+                          <th>{t("ops.clients.detail.colExpiry")}</th>
+                          <th>{t("ops.clients.detail.colStatus")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -599,8 +733,8 @@ export default function MedicalRecordPage() {
                                 }`}
                               >
                                 {credit.is_available
-                                  ? "Disponível"
-                                  : "Indisponível"}
+                                  ? t("ops.clients.detail.creditAvailable")
+                                  : t("ops.clients.detail.creditUnavailable")}
                               </span>
                             </td>
                           </tr>
@@ -610,18 +744,20 @@ export default function MedicalRecordPage() {
                   </div>
 
                   <div className="panel-title section-gap">
-                    <h3>Histórico de uso</h3>
+                    <h3>{t("ops.clients.detail.usageHistoryTitle")}</h3>
                   </div>
                   {creditUsages.length === 0 ? (
-                    <p className="table-empty">Nenhuma utilização.</p>
+                    <p className="table-empty">
+                      {t("ops.clients.detail.noUsage")}
+                    </p>
                   ) : (
                     <div className="table-wrap">
                       <table className="data-table">
                         <thead>
                           <tr>
-                            <th>Data</th>
-                            <th>Valor</th>
-                            <th>Observação</th>
+                            <th>{t("ops.clients.detail.colDate")}</th>
+                            <th>{t("ops.clients.detail.colValue")}</th>
+                            <th>{t("ops.clients.detail.colNote")}</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -642,7 +778,9 @@ export default function MedicalRecordPage() {
 
                 <form onSubmit={handleUseCredit}>
                   <div className="field">
-                    <label htmlFor="credit-select">Crédito</label>
+                    <label htmlFor="credit-select">
+                      {t("ops.clients.detail.creditSelectLabel")}
+                    </label>
                     <select
                       id="credit-select"
                       value={selectedCreditId}
@@ -655,19 +793,26 @@ export default function MedicalRecordPage() {
                       }}
                       required
                     >
-                      <option value="">Selecione…</option>
+                      <option value="">
+                        {t("ops.clients.detail.selectPlaceholder")}
+                      </option>
                       {credits
                         .filter((item) => item.is_available)
                         .map((credit) => (
                           <option key={credit.id} value={credit.id}>
-                            {credit.reason} · saldo{" "}
-                            {formatPrice(credit.remaining_amount)}
+                            {t("ops.clients.detail.creditOption", {
+                              reason: credit.reason,
+                              balance:
+                                formatPrice(credit.remaining_amount) ?? "",
+                            })}
                           </option>
                         ))}
                     </select>
                   </div>
                   <div className="field">
-                    <label htmlFor="credit-amount">Valor a aplicar (R$)</label>
+                    <label htmlFor="credit-amount">
+                      {t("ops.clients.detail.creditAmountLabel")}
+                    </label>
                     <input
                       id="credit-amount"
                       inputMode="decimal"
@@ -677,7 +822,9 @@ export default function MedicalRecordPage() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="credit-note">Observação</label>
+                    <label htmlFor="credit-note">
+                      {t("ops.clients.detail.creditNoteLabel")}
+                    </label>
                     <input
                       id="credit-note"
                       value={creditNote}
@@ -690,11 +837,10 @@ export default function MedicalRecordPage() {
                     type="submit"
                     disabled={!selectedCreditId}
                   >
-                    Aplicar crédito
+                    {t("ops.clients.detail.applyCreditButton")}
                   </button>
                   <p className="muted-small">
-                    O uso reduz o saldo do crédito e fica registrado no
-                    histórico e na auditoria.
+                    {t("ops.clients.detail.creditHelp")}
                   </p>
                 </form>
               </div>

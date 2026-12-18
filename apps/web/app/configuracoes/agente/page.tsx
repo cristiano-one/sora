@@ -1,7 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 
+import { useI18n } from "@/components/i18n-provider";
+import { InfoHint } from "@/components/info-hint";
 import { useSettings } from "@/components/settings/settings-context";
 import {
   ApiError,
@@ -13,6 +21,8 @@ import {
 
 export default function AgentSettingsPage() {
   const { settings, saving, error, notice, save, me } = useSettings();
+  const { t } = useI18n();
+  const tRef = useRef(t);
   const [agentName, setAgentName] = useState("Sora");
   const [agentTone, setAgentTone] = useState("acolhedor");
   const [agentWelcome, setAgentWelcome] = useState("");
@@ -38,6 +48,10 @@ export default function AgentSettingsPage() {
   const [modelsBusy, setModelsBusy] = useState(false);
   const [modelsError, setModelsError] = useState<string | null>(null);
   const isOwner = me?.role === "OWNER";
+
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   useEffect(() => {
     if (!settings) return;
@@ -79,7 +93,7 @@ export default function AgentSettingsPage() {
       setModelsError(
         err instanceof ApiError
           ? err.message
-          : "Não foi possível carregar os modelos da Groq.",
+          : tRef.current("agent.modelsLoadError"),
       );
     } finally {
       setModelsBusy(false);
@@ -136,9 +150,7 @@ export default function AgentSettingsPage() {
       setTestResult(await testAiProvider());
     } catch (err) {
       setTestError(
-        err instanceof ApiError
-          ? err.message
-          : "Falha ao testar a conexão com a Groq.",
+        err instanceof ApiError ? err.message : t("agent.testError"),
       );
     } finally {
       setTesting(false);
@@ -149,7 +161,7 @@ export default function AgentSettingsPage() {
     return (
       <div className="page">
         <p className={error ? "error" : "table-empty"}>
-          {error ?? "Carregando configurações…"}
+          {error ?? t("settings.loading")}
         </p>
       </div>
     );
@@ -159,11 +171,8 @@ export default function AgentSettingsPage() {
     <div className="page">
       <header className="page-header">
         <div>
-          <h1>Agente SORA IA</h1>
-          <p>
-            Nome, tom de voz, saudação, políticas e informações usadas nas
-            respostas do atendente virtual, além do provedor de IA.
-          </p>
+          <h1>{t("agent.title")}</h1>
+          <p>{t("agent.subtitle")}</p>
         </div>
       </header>
 
@@ -174,10 +183,9 @@ export default function AgentSettingsPage() {
         <form onSubmit={handleSubmit}>
           <div className="panel-title">
             <div>
-              <h2>Provedor de IA</h2>
+              <h2>{t("agent.providerTitle")}</h2>
               <span className="muted-small">
-                A Groq reescreve a resposta; preços, links e privacidade
-                continuam no motor determinístico da Sora.
+                {t("agent.providerSubtitle")}
               </span>
             </div>
             <span
@@ -185,19 +193,25 @@ export default function AgentSettingsPage() {
                 aiProvider === "groq" ? "pill-active" : "pill-muted"
               }`}
             >
-              {aiProvider === "groq" ? "groq" : "determinístico"}
+              {aiProvider === "groq"
+                ? t("agent.providerPillGroq")
+                : t("agent.providerPillDeterministic")}
             </span>
           </div>
 
           {!isOwner ? (
-            <p className="muted-small">
-              Somente o proprietário pode alterar o provedor e a chave de IA.
-            </p>
+            <p className="muted-small">{t("agent.ownerOnlyProvider")}</p>
           ) : null}
 
           <div className="form-grid">
             <div className="field">
-              <label htmlFor="ai-provider">Provedor</label>
+              <div className="field-label-row">
+                <label htmlFor="ai-provider">{t("agent.providerLabel")}</label>
+                <InfoHint
+                  text={t("agent.providerHint")}
+                  label={t("agent.providerHelpLabel")}
+                />
+              </div>
               <select
                 id="ai-provider"
                 value={aiProvider}
@@ -206,12 +220,22 @@ export default function AgentSettingsPage() {
                 }
                 disabled={!isOwner}
               >
-                <option value="mock">Determinístico (sem custo)</option>
-                <option value="groq">Groq</option>
+                <option value="mock">
+                  {t("agent.providerOptionDeterministic")}
+                </option>
+                <option value="groq">
+                  {t("agent.providerOptionGroq")}
+                </option>
               </select>
             </div>
             <div className="field">
-              <label htmlFor="ai-model">Modelo</label>
+              <div className="field-label-row">
+                <label htmlFor="ai-model">{t("agent.modelLabel")}</label>
+                <InfoHint
+                  text={t("agent.modelHint")}
+                  label={t("agent.modelHelpLabel")}
+                />
+              </div>
               <input
                 id="ai-model"
                 value={aiModel}
@@ -245,11 +269,16 @@ export default function AgentSettingsPage() {
                     !settings.ai_key_configured
                   }
                 >
-                  {modelsBusy ? "Carregando…" : "Atualizar modelos"}
+                  {modelsBusy
+                    ? t("common.loading")
+                    : t("agent.refreshModels")}
                 </button>
                 {models.length > 0 || transcriptionModels.length > 0 ? (
                   <span className="muted-small">
-                    {models.length} de chat · {transcriptionModels.length} de voz
+                    {t("agent.modelsCount", {
+                      chat: models.length,
+                      voice: transcriptionModels.length,
+                    })}
                   </span>
                 ) : null}
               </div>
@@ -259,19 +288,13 @@ export default function AgentSettingsPage() {
               {models.length > 0 &&
               aiModel.trim() &&
               !models.includes(aiModel.trim()) ? (
-                <p className="public-notice">
-                  O modelo salvo não aparece na lista atual da Groq. Verifique
-                  se ele ainda existe antes de testar.
-                </p>
+                <p className="public-notice">{t("agent.modelMissing")}</p>
               ) : null}
-              <span className="muted-small">
-                Dica: `openai/gpt-oss-20b` responde mais rápido;
-                `openai/gpt-oss-120b` é mais capaz em comandos complexos.
-              </span>
+              <span className="muted-small">{t("agent.modelTip")}</span>
             </div>
             <div className="field">
               <label htmlFor="ai-fallback-model">
-                Modelo secundário (limite de uso)
+                {t("agent.fallbackLabel")}
               </label>
               <input
                 id="ai-fallback-model"
@@ -279,7 +302,7 @@ export default function AgentSettingsPage() {
                 onChange={(event) =>
                   setAiFallbackModel(event.target.value)
                 }
-                placeholder="Automático"
+                placeholder={t("agent.fallbackPlaceholder")}
                 maxLength={100}
                 disabled={!isOwner || aiProvider === "mock"}
                 list="ai-fallback-model-options"
@@ -289,16 +312,13 @@ export default function AgentSettingsPage() {
                   <option key={model} value={model} />
                 ))}
               </datalist>
-              <span className="muted-small">
-                Usado só quando o modelo principal atingir o limite do
-                provedor. Deixe vazio para o sistema escolher automaticamente.
-              </span>
+              <span className="muted-small">{t("agent.fallbackHint")}</span>
             </div>
           </div>
 
           <div className="field">
             <label htmlFor="ai-transcription-model">
-              Modelo de transcrição (voz)
+              {t("agent.transcriptionLabel")}
             </label>
             <input
               id="ai-transcription-model"
@@ -317,15 +337,13 @@ export default function AgentSettingsPage() {
               ))}
             </datalist>
             <span className="muted-small">
-              Modelo Whisper usado para transcrever os áudios dos comandos de
-              voz. É separado do modelo de conversa.
+              {t("agent.transcriptionHint")}
             </span>
             {transcriptionModels.length > 0 &&
             aiTranscriptionModel.trim() &&
             !transcriptionModels.includes(aiTranscriptionModel.trim()) ? (
               <p className="public-notice">
-                O modelo de transcrição salvo não aparece na lista atual da
-                Groq.
+                {t("agent.transcriptionMissing")}
               </p>
             ) : null}
           </div>
@@ -333,7 +351,13 @@ export default function AgentSettingsPage() {
           {aiProvider === "groq" ? (
             <>
               <div className="field">
-                <label htmlFor="ai-key">Chave da Groq</label>
+                <div className="field-label-row">
+                  <label htmlFor="ai-key">{t("agent.keyLabel")}</label>
+                  <InfoHint
+                    text={t("agent.keyHint")}
+                    label={t("agent.keyHelpLabel")}
+                  />
+                </div>
                 <input
                   id="ai-key"
                   type="password"
@@ -341,18 +365,14 @@ export default function AgentSettingsPage() {
                   onChange={(event) => setAiKey(event.target.value)}
                   placeholder={
                     settings.ai_key_configured
-                      ? "•••••••• (chave salva)"
+                      ? t("agent.keyPlaceholderSaved")
                       : "gsk_..."
                   }
                   maxLength={300}
                   autoComplete="new-password"
                   disabled={!isOwner}
                 />
-                <span className="muted-small">
-                  A chave fica cifrada no banco e nunca é retornada pela API.
-                  A mensagem do cliente é enviada à Groq; use com base legal
-                  de tratamento de dados.
-                </span>
+                <span className="muted-small">{t("agent.keyNote")}</span>
               </div>
               <div className="whatsapp-actions">
                 <button
@@ -363,7 +383,9 @@ export default function AgentSettingsPage() {
                     testing || !isOwner || !settings.ai_key_configured
                   }
                 >
-                  {testing ? "Testando…" : "Testar conexão"}
+                  {testing
+                    ? t("agent.testing")
+                    : t("agent.testConnection")}
                 </button>
                 {settings.ai_key_configured ? (
                   <label className="checkbox-line">
@@ -376,29 +398,27 @@ export default function AgentSettingsPage() {
                       }}
                       disabled={!isOwner}
                     />
-                    Remover chave salva
+                    {t("agent.removeSavedKey")}
                   </label>
                 ) : null}
               </div>
               {!settings.ai_key_configured ? (
-                <p className="muted-small">
-                  Salve a chave antes de testar a conexão.
-                </p>
+                <p className="muted-small">{t("agent.saveKeyBeforeTest")}</p>
               ) : null}
               {testResult ? (
                 <p className="public-notice">
-                  Groq OK · {testResult.model} · {testResult.latency_ms} ms ·
-                  resposta “{testResult.reply}”
+                  {t("agent.testSuccess", {
+                    model: testResult.model,
+                    latency: testResult.latency_ms,
+                    reply: testResult.reply,
+                  })}
                 </p>
               ) : null}
               {testError ? <p className="error">{testError}</p> : null}
             </>
           ) : (
             <>
-              <p className="muted-small">
-                Modo sem custo: respostas determinísticas, sem enviar dados a
-                provedores externos.
-              </p>
+              <p className="muted-small">{t("agent.noCostNote")}</p>
               {settings.ai_key_configured ? (
                 <label className="checkbox-line">
                   <input
@@ -407,7 +427,7 @@ export default function AgentSettingsPage() {
                     onChange={(event) => setClearKey(event.target.checked)}
                     disabled={!isOwner}
                   />
-                  Remover chave da Groq salva
+                  {t("agent.removeGroqKey")}
                 </label>
               ) : null}
             </>
@@ -417,16 +437,16 @@ export default function AgentSettingsPage() {
 
           <div className="panel-title">
             <div>
-              <h2>Persona e conhecimento</h2>
+              <h2>{t("agent.personaTitle")}</h2>
               <span className="muted-small">
-                Usados tanto no modo determinístico quanto na Groq.
+                {t("agent.personaSubtitle")}
               </span>
             </div>
           </div>
 
           <div className="form-grid">
             <div className="field">
-              <label htmlFor="agent-name">Nome do agente</label>
+              <label htmlFor="agent-name">{t("agent.nameLabel")}</label>
               <input
                 id="agent-name"
                 value={agentName}
@@ -436,45 +456,47 @@ export default function AgentSettingsPage() {
               />
             </div>
             <div className="field">
-              <label htmlFor="agent-tone">Tom de voz</label>
+              <label htmlFor="agent-tone">{t("agent.toneLabel")}</label>
               <select
                 id="agent-tone"
                 value={agentTone}
                 onChange={(event) => setAgentTone(event.target.value)}
               >
-                <option value="acolhedor">Acolhedor</option>
-                <option value="formal">Formal</option>
-                <option value="descontraido">Descontraído</option>
-                <option value="direto">Direto e objetivo</option>
+                <option value="acolhedor">{t("agent.toneWarm")}</option>
+                <option value="formal">{t("agent.toneFormal")}</option>
+                <option value="descontraido">{t("agent.toneCasual")}</option>
+                <option value="direto">{t("agent.toneDirect")}</option>
               </select>
             </div>
           </div>
 
           <div className="field">
-            <label htmlFor="agent-welcome">Saudação personalizada</label>
+            <label htmlFor="agent-welcome">{t("agent.welcomeLabel")}</label>
             <textarea
               id="agent-welcome"
               value={agentWelcome}
               onChange={(event) => setAgentWelcome(event.target.value)}
               rows={3}
               maxLength={3000}
-              placeholder="Ex.: Oi! Aqui é a Bia do Studio. Como posso ajudar?"
+              placeholder={t("agent.welcomePlaceholder")}
             />
           </div>
           <div className="field">
-            <label htmlFor="agent-knowledge">Base de conhecimento e regras</label>
+            <label htmlFor="agent-knowledge">
+              {t("agent.knowledgeLabel")}
+            </label>
             <textarea
               id="agent-knowledge"
               value={agentKnowledge}
               onChange={(event) => setAgentKnowledge(event.target.value)}
               rows={4}
               maxLength={5000}
-              placeholder="Endereço, serviços, convênios, observações do negócio…"
+              placeholder={t("agent.knowledgePlaceholder")}
             />
           </div>
           <div className="field">
             <label htmlFor="agent-cancellation">
-              Política de cancelamento e atraso
+              {t("agent.cancellationLabel")}
             </label>
             <textarea
               id="agent-cancellation"
@@ -485,7 +507,7 @@ export default function AgentSettingsPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="agent-address">Endereço e estacionamento</label>
+            <label htmlFor="agent-address">{t("agent.addressLabel")}</label>
             <textarea
               id="agent-address"
               value={agentAddress}
@@ -495,19 +517,19 @@ export default function AgentSettingsPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="agent-upsell">Sugestão de upsell</label>
+            <label htmlFor="agent-upsell">{t("agent.upsellLabel")}</label>
             <textarea
               id="agent-upsell"
               value={agentUpsell}
               onChange={(event) => setAgentUpsell(event.target.value)}
               rows={2}
               maxLength={1000}
-              placeholder="Ex.: Ao agendar corte, sugerir hidratação."
+              placeholder={t("agent.upsellPlaceholder")}
             />
           </div>
 
           <button className="button" type="submit" disabled={saving}>
-            {saving ? "Salvando…" : "Salvar agente e IA"}
+            {saving ? t("common.saving") : t("agent.save")}
           </button>
         </form>
       </section>

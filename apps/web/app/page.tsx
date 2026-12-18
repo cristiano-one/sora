@@ -1,117 +1,145 @@
+"use client";
+
 import Link from "next/link";
 
-const FEATURES = [
-  {
-    tag: "Agenda",
-    title: "Uma agenda que acompanha o ritmo da sua equipe",
-    description:
-      "Visão mensal, filtros por profissional, anti-conflito e ações em poucos cliques. Crie, confirme, conclua e reagende sem sair da tela.",
-    points: [
-      "Calendário com status por cor",
-      "Reagendamento e confirmação rápidos",
-      "Cada profissional vê apenas a própria agenda",
-    ],
-  },
-  {
-    tag: "SORA IA",
-    title: "Atendimento no WhatsApp 24 horas por dia",
-    description:
-      "A SORA IA responde dúvidas, envia o link de agendamento, consulta horários e escala para a equipe quando precisa de aprovação humana.",
-    points: [
-      "Persona e tom de voz da sua marca",
-      "Link mágico sem senha e sem app",
-      "Aprovação de exceções em um clique",
-    ],
-  },
-  {
-    tag: "Financeiro",
-    title: "Caixa, DRE e comissões sem misturar conceitos",
-    description:
-      "Saiba quanto entrou no caixa, quanto é lucro real por competência e quanto cada profissional recebeu — tudo separado e auditável.",
-    points: [
-      "Fluxo de caixa e saldo por conta",
-      "DRE com custos, taxas e comissões",
-      "Folha, adiantamentos e pró-labore",
-    ],
-  },
-  {
-    tag: "Prontuário",
-    title: "Ficha clínica segura para quem precisa",
-    description:
-      "Evoluções cifradas, consentimento LGPD, fotos antes/depois e anexos privados com URL temporária. Perfis não clínicos não exibem o prontuário.",
-    points: [
-      "Notas clínicas cifradas",
-      "Anexos com URL de 60 segundos",
-      "Perfil de negócio controla os módulos",
-    ],
-  },
-];
-
-const SEGMENTS = [
-  {
-    icon: "✚",
-    title: "Clínicas e estética",
-    text: "Prontuário, anamnese, fotos, pacotes e clube de assinatura.",
-  },
-  {
-    icon: "◇",
-    title: "Podologia",
-    text: "Ficha clínica, evolução do tratamento e recorrência de sessões.",
-  },
-  {
-    icon: "✂",
-    title: "Salões",
-    text: "Agenda, comissões, pacotes, estoque e recorrência.",
-  },
-  {
-    icon: "◈",
-    title: "Barbearias",
-    text: "Fluxo rápido, assinaturas, comissões e atendimento no WhatsApp.",
-  },
-];
-
-const STEPS = [
-  {
-    number: "01",
-    title: "Crie sua conta",
-    text: "Escolha o tipo de negócio e comece com a estrutura certa desde o primeiro dia.",
-  },
-  {
-    number: "02",
-    title: "Configure sua operação",
-    text: "Serviços, equipe, horários, comissões e formas de pagamento em um só lugar.",
-  },
-  {
-    number: "03",
-    title: "Atenda e acompanhe",
-    text: "Use a agenda, a comanda e a SORA IA enquanto o painel mostra caixa, DRE e clientes.",
-  },
-];
-
-const FAQ = [
-  {
-    question: "A Sora serve para clínica, salão e barbearia?",
-    answer:
-      "Sim. Ao criar a conta você escolhe o perfil do negócio. Prontuário aparece apenas em clínicas, estética e podologia; salões e barbearias mantêm agenda, comissões, estoque e financeiro.",
-  },
-  {
-    question: "O cliente precisa instalar aplicativo?",
-    answer:
-      "Não. O agendamento acontece por link no WhatsApp, sem senha e sem baixar app. A equipe usa o painel web e o app mobile quando quiser.",
-  },
-  {
-    question: "Como funcionam as comissões?",
-    answer:
-      "Você define percentual, valor fixo e base de cálculo por profissional. A comissão é apurada sobre atendimentos concluídos e pode ser paga pela folha.",
-  },
-  {
-    question: "Meus dados ficam isolados?",
-    answer:
-      "Sim. Cada empresa é um tenant isolado por Row-Level Security no PostgreSQL, com RBAC em três níveis e auditoria das ações sensíveis.",
-  },
-];
+import { useI18n } from "@/components/i18n-provider";
 
 export default function LandingPage() {
+  const { t } = useI18n();
+
+  const features = [
+    {
+      tag: t("landing.feature.agenda.tag"),
+      title: t("landing.feature.agenda.title"),
+      description: t("landing.feature.agenda.description"),
+      points: [
+        t("landing.feature.agenda.point1"),
+        t("landing.feature.agenda.point2"),
+        t("landing.feature.agenda.point3"),
+      ],
+    },
+    {
+      tag: t("landing.feature.ai.tag"),
+      title: t("landing.feature.ai.title"),
+      description: t("landing.feature.ai.description"),
+      points: [
+        t("landing.feature.ai.point1"),
+        t("landing.feature.ai.point2"),
+        t("landing.feature.ai.point3"),
+      ],
+    },
+    {
+      tag: t("landing.feature.finance.tag"),
+      title: t("landing.feature.finance.title"),
+      description: t("landing.feature.finance.description"),
+      points: [
+        t("landing.feature.finance.point1"),
+        t("landing.feature.finance.point2"),
+        t("landing.feature.finance.point3"),
+      ],
+    },
+    {
+      tag: t("landing.feature.records.tag"),
+      title: t("landing.feature.records.title"),
+      description: t("landing.feature.records.description"),
+      points: [
+        t("landing.feature.records.point1"),
+        t("landing.feature.records.point2"),
+        t("landing.feature.records.point3"),
+      ],
+    },
+  ];
+
+  const segments = [
+    {
+      icon: "✚",
+      title: t("landing.segments.clinics.title"),
+      text: t("landing.segments.clinics.text"),
+    },
+    {
+      icon: "◇",
+      title: t("landing.segments.podology.title"),
+      text: t("landing.segments.podology.text"),
+    },
+    {
+      icon: "✂",
+      title: t("landing.segments.salons.title"),
+      text: t("landing.segments.salons.text"),
+    },
+    {
+      icon: "◈",
+      title: t("landing.segments.barbershops.title"),
+      text: t("landing.segments.barbershops.text"),
+    },
+  ];
+
+  const steps = [
+    {
+      number: "01",
+      title: t("landing.how.step1.title"),
+      text: t("landing.how.step1.text"),
+    },
+    {
+      number: "02",
+      title: t("landing.how.step2.title"),
+      text: t("landing.how.step2.text"),
+    },
+    {
+      number: "03",
+      title: t("landing.how.step3.title"),
+      text: t("landing.how.step3.text"),
+    },
+  ];
+
+  const faq = [
+    {
+      question: t("landing.faq.q1"),
+      answer: t("landing.faq.a1"),
+    },
+    {
+      question: t("landing.faq.q2"),
+      answer: t("landing.faq.a2"),
+    },
+    {
+      question: t("landing.faq.q3"),
+      answer: t("landing.faq.a3"),
+    },
+    {
+      question: t("landing.faq.q4"),
+      answer: t("landing.faq.a4"),
+    },
+  ];
+
+  const weekdays = [
+    t("landing.mock.weekday.mon"),
+    t("landing.mock.weekday.tue"),
+    t("landing.mock.weekday.wed"),
+    t("landing.mock.weekday.thu"),
+    t("landing.mock.weekday.fri"),
+  ];
+
+  const miniScheduleItems = [
+    {
+      label: t("landing.mock.appointmentAna"),
+      status: t("landing.mock.statusConfirmed"),
+    },
+    {
+      label: t("landing.mock.appointmentBia"),
+      status: t("landing.mock.statusWaiting"),
+    },
+    {
+      label: t("landing.mock.appointmentLeo"),
+      status: t("landing.mock.statusDone"),
+    },
+  ];
+
+  const financeRows: [string, string, string][] = [
+    [t("landing.mock.grossRevenue"), "R$ 28.400", "positive"],
+    [t("landing.mock.costsAndFees"), "R$ 4.120", "negative"],
+    [t("landing.mock.commissions"), "R$ 5.600", "negative"],
+    [t("landing.mock.netProfit"), "R$ 18.680", "total"],
+  ];
+
   return (
     <main className="landing">
       <header className="landing-nav">
@@ -119,55 +147,49 @@ export default function LandingPage() {
           <span className="brand-mark">S</span>
           <span>
             <strong>Sora Studio</strong>
-            <small>Gestão para beleza e saúde</small>
+            <small>{t("landing.brand.tagline")}</small>
           </span>
         </Link>
         <nav className="landing-links">
-          <a href="#recursos">Recursos</a>
-          <a href="#segmentos">Segmentos</a>
-          <a href="#como-funciona">Como funciona</a>
-          <a href="#planos">Planos</a>
+          <a href="#recursos">{t("landing.nav.features")}</a>
+          <a href="#segmentos">{t("landing.nav.segments")}</a>
+          <a href="#como-funciona">{t("landing.nav.howItWorks")}</a>
+          <a href="#planos">{t("landing.nav.plans")}</a>
         </nav>
         <div className="landing-nav-actions">
           <Link className="button button-ghost button-small" href="/login">
-            Entrar
+            {t("landing.nav.login")}
           </Link>
           <Link className="button button-small" href="/cadastro">
-            Começar agora
+            {t("landing.nav.getStarted")}
           </Link>
         </div>
       </header>
 
       <section className="landing-hero">
         <div className="landing-hero-copy">
-          <span className="landing-eyebrow">
-            Agenda · Financeiro · WhatsApp · Prontuário
-          </span>
+          <span className="landing-eyebrow">{t("landing.hero.eyebrow")}</span>
           <h1>
-            Menos cliques.
+            {t("landing.hero.titleLine1")}
             <br />
-            Mais atendimentos.
+            {t("landing.hero.titleLine2")}
           </h1>
-          <p>
-            A Sora Studio reúne agenda inteligente, SORA IA no WhatsApp,
-            comissões, prontuário e financeiro real em uma plataforma leve —
-            feita para clínicas, salões, barbearias e podologia.
-          </p>
+          <p>{t("landing.hero.description")}</p>
           <div className="landing-hero-actions">
             <Link className="button landing-button-large" href="/cadastro">
-              Criar minha conta
+              {t("landing.hero.createAccount")}
             </Link>
             <a
               className="button button-ghost landing-button-large"
               href="#recursos"
             >
-              Ver recursos
+              {t("landing.hero.seeFeatures")}
             </a>
           </div>
           <div className="landing-trust">
-            <span>✓ Agendamento sem app</span>
-            <span>✓ WhatsApp nativo</span>
-            <span>✓ Dados isolados por empresa</span>
+            <span>{t("landing.hero.trustNoApp")}</span>
+            <span>{t("landing.hero.trustWhatsApp")}</span>
+            <span>{t("landing.hero.trustIsolated")}</span>
           </div>
         </div>
 
@@ -177,7 +199,7 @@ export default function LandingPage() {
               <span className="mock-dot" />
               <span className="mock-dot" />
               <span className="mock-dot" />
-              <div className="mock-search">Buscar cliente, serviço…</div>
+              <div className="mock-search">{t("landing.mock.search")}</div>
             </div>
             <div className="mock-body">
               <div className="mock-side">
@@ -191,32 +213,32 @@ export default function LandingPage() {
               <div className="mock-content">
                 <div className="mock-greeting">
                   <div>
-                    <small>Bom dia, Marina</small>
-                    <strong>Hoje você tem 8 atendimentos</strong>
+                    <small>{t("landing.mock.greeting")}</small>
+                    <strong>{t("landing.mock.todayAppointments")}</strong>
                   </div>
-                  <span className="mock-cta">+ Novo</span>
+                  <span className="mock-cta">{t("landing.mock.new")}</span>
                 </div>
                 <div className="mock-stats">
                   <div>
-                    <small>Agenda</small>
+                    <small>{t("landing.mock.statAgenda")}</small>
                     <strong>8</strong>
                   </div>
                   <div>
-                    <small>Caixa</small>
+                    <small>{t("landing.mock.statCash")}</small>
                     <strong>R$ 1.840</strong>
                   </div>
                   <div>
-                    <small>SORA IA</small>
+                    <small>{t("landing.mock.aiName")}</small>
                     <strong>14</strong>
                   </div>
                 </div>
                 <div className="mock-calendar">
                   <div className="mock-calendar-head">
-                    <strong>Novembro</strong>
-                    <span>Hoje</span>
+                    <strong>{t("landing.mock.month")}</strong>
+                    <span>{t("landing.mock.today")}</span>
                   </div>
                   <div className="mock-week">
-                    {["Seg", "Ter", "Qua", "Qui", "Sex"].map((day) => (
+                    {weekdays.map((day) => (
                       <small key={day}>{day}</small>
                     ))}
                   </div>
@@ -225,13 +247,19 @@ export default function LandingPage() {
                       <span key={index}>
                         {index + 3}
                         {index === 4 ? (
-                          <i className="mock-event mock-event-lilac">10h Ana</i>
+                          <i className="mock-event mock-event-lilac">
+                            {t("landing.mock.eventAna")}
+                          </i>
                         ) : null}
                         {index === 12 ? (
-                          <i className="mock-event mock-event-pink">14h Bia</i>
+                          <i className="mock-event mock-event-pink">
+                            {t("landing.mock.eventBia")}
+                          </i>
                         ) : null}
                         {index === 17 ? (
-                          <i className="mock-event mock-event-blue">16h Léo</i>
+                          <i className="mock-event mock-event-blue">
+                            {t("landing.mock.eventLeo")}
+                          </i>
                         ) : null}
                       </span>
                     ))}
@@ -243,40 +271,39 @@ export default function LandingPage() {
           <div className="landing-floating-card landing-floating-ai">
             <span className="landing-ai-dot">✦</span>
             <div>
-              <strong>SORA IA</strong>
-              <small>“Tenho horário quinta às 15h?”</small>
+              <strong>{t("landing.mock.aiName")}</strong>
+              <small>{t("landing.mock.aiQuestion")}</small>
             </div>
             <span className="landing-check">✓</span>
           </div>
           <div className="landing-floating-card landing-floating-sale">
-            <small>Comanda fechada</small>
+            <small>{t("landing.mock.saleClosed")}</small>
             <strong>R$ 180,00</strong>
-            <span>Pix confirmado</span>
+            <span>{t("landing.mock.pixConfirmed")}</span>
           </div>
         </div>
       </section>
 
       <section className="landing-strip">
-        <span>Feito para negócios de</span>
-        <strong>Estética</strong>
-        <strong>Podologia</strong>
-        <strong>Salão</strong>
-        <strong>Barbearia</strong>
-        <strong>Clínica</strong>
+        <span>{t("landing.strip.title")}</span>
+        <strong>{t("landing.strip.aesthetics")}</strong>
+        <strong>{t("landing.strip.podology")}</strong>
+        <strong>{t("landing.strip.salon")}</strong>
+        <strong>{t("landing.strip.barbershop")}</strong>
+        <strong>{t("landing.strip.clinic")}</strong>
       </section>
 
       <section className="landing-section" id="recursos">
         <div className="landing-section-head">
-          <span className="landing-eyebrow">Recursos</span>
-          <h2>Tudo o que a operação precisa, sem excesso de cliques</h2>
-          <p>
-            Cada módulo foi desenhado para reduzir etapas e dar clareza para
-            quem atende, gerencia e cuida do caixa.
-          </p>
+          <span className="landing-eyebrow">
+            {t("landing.features.eyebrow")}
+          </span>
+          <h2>{t("landing.features.title")}</h2>
+          <p>{t("landing.features.subtitle")}</p>
         </div>
 
         <div className="landing-feature-list">
-          {FEATURES.map((feature, index) => (
+          {features.map((feature, index) => (
             <article
               className={`landing-feature ${index % 2 === 1 ? "landing-feature-reverse" : ""}`}
               key={feature.title}
@@ -290,70 +317,54 @@ export default function LandingPage() {
                     <li key={point}>{point}</li>
                   ))}
                 </ul>
-                <Link
-                  className="landing-inline-link"
-                  href="/cadastro"
-                >
-                  Começar com esse módulo →
+                <Link className="landing-inline-link" href="/cadastro">
+                  {t("landing.features.moduleCta")}
                 </Link>
               </div>
               <div className={`landing-feature-art landing-art-${index}`}>
                 {index === 0 ? (
                   <div className="mock-mini-calendar">
                     <div className="mock-mini-head">
-                      <strong>Agenda de hoje</strong>
-                      <span>8 atendimentos</span>
+                      <strong>{t("landing.mock.todaySchedule")}</strong>
+                      <span>{t("landing.mock.appointmentCount")}</span>
                     </div>
-                    {["09:00 Ana · Corte", "10:30 Bia · Hidratação", "13:00 Léo · Barba"].map(
-                      (item, itemIndex) => (
-                        <div className="mock-mini-row" key={item}>
-                          <span>{itemIndex + 1}</span>
-                          <div>
-                            <strong>{item}</strong>
-                            <small>
-                              {itemIndex === 0
-                                ? "Confirmado"
-                                : itemIndex === 1
-                                  ? "Aguardando"
-                                  : "Concluído"}
-                            </small>
-                          </div>
+                    {miniScheduleItems.map((item, itemIndex) => (
+                      <div className="mock-mini-row" key={item.label}>
+                        <span>{itemIndex + 1}</span>
+                        <div>
+                          <strong>{item.label}</strong>
+                          <small>{item.status}</small>
                         </div>
-                      ),
-                    )}
+                      </div>
+                    ))}
                   </div>
                 ) : null}
                 {index === 1 ? (
                   <div className="mock-chat">
                     <div className="mock-chat-head">
-                      <span>✦</span> SORA IA · WhatsApp
+                      <span>✦</span> {t("landing.mock.chatHeader")}
                     </div>
                     <div className="mock-bubble mock-bubble-in">
-                      Oi! Quero agendar limpeza de pele.
+                      {t("landing.mock.chatIn1")}
                     </div>
                     <div className="mock-bubble mock-bubble-out">
-                      Claro! Tenho quinta às 15h ou sexta às 10h. Qual prefere?
+                      {t("landing.mock.chatOut1")}
                     </div>
                     <div className="mock-bubble mock-bubble-in">
-                      Quinta às 15h.
+                      {t("landing.mock.chatIn2")}
                     </div>
                     <div className="mock-bubble mock-bubble-out">
-                      Reservado! Enviei o link de confirmação. ✓
+                      {t("landing.mock.chatOut2")}
                     </div>
                   </div>
                 ) : null}
                 {index === 2 ? (
                   <div className="mock-finance">
                     <div className="mock-finance-head">
-                      <strong>DRE simplificada</strong>
-                      <span>Novembro</span>
+                      <strong>{t("landing.mock.simpleIncomeStatement")}</strong>
+                      <span>{t("landing.mock.month")}</span>
                     </div>
-                    {[
-                      ["Receita bruta", "R$ 28.400", "positive"],
-                      ["(-) Custos e taxas", "R$ 4.120", "negative"],
-                      ["(-) Comissões", "R$ 5.600", "negative"],
-                      ["(=) Lucro líquido", "R$ 18.680", "total"],
-                    ].map(([label, value, kind]) => (
+                    {financeRows.map(([label, value, kind]) => (
                       <div className={`mock-finance-row ${kind}`} key={label}>
                         <span>{label}</span>
                         <strong>{value}</strong>
@@ -367,17 +378,14 @@ export default function LandingPage() {
                       <span>MS</span>
                       <div>
                         <strong>Maria Silva</strong>
-                        <small>Última evolução · 12/11</small>
+                        <small>{t("landing.mock.lastEvolution")}</small>
                       </div>
                       <span className="mock-lock">🔒</span>
                     </div>
-                    <p>
-                      Pele sensível. Evitar ácidos por 7 dias. Retorno em 30
-                      dias para avaliação.
-                    </p>
+                    <p>{t("landing.mock.recordNote")}</p>
                     <div className="mock-record-tags">
-                      <span>Anamnese</span>
-                      <span>Fotos</span>
+                      <span>{t("landing.mock.anamnesis")}</span>
+                      <span>{t("landing.mock.photos")}</span>
                       <span>LGPD</span>
                     </div>
                   </div>
@@ -390,16 +398,14 @@ export default function LandingPage() {
 
       <section className="landing-section landing-segments" id="segmentos">
         <div className="landing-section-head">
-          <span className="landing-eyebrow">Um sistema, vários negócios</span>
-          <h2>O menu muda conforme o seu segmento</h2>
-          <p>
-            Você escolhe o perfil no cadastro. Clínicas e podologia ganham
-            prontuário; salões e barbearias ficam com a operação comercial
-            enxuta.
-          </p>
+          <span className="landing-eyebrow">
+            {t("landing.segments.eyebrow")}
+          </span>
+          <h2>{t("landing.segments.title")}</h2>
+          <p>{t("landing.segments.subtitle")}</p>
         </div>
         <div className="landing-segment-grid">
-          {SEGMENTS.map((segment) => (
+          {segments.map((segment) => (
             <article className="landing-segment-card" key={segment.title}>
               <span className="landing-segment-icon">{segment.icon}</span>
               <h3>{segment.title}</h3>
@@ -411,11 +417,11 @@ export default function LandingPage() {
 
       <section className="landing-section landing-how" id="como-funciona">
         <div className="landing-section-head">
-          <span className="landing-eyebrow">Como funciona</span>
-          <h2>Do cadastro ao primeiro atendimento</h2>
+          <span className="landing-eyebrow">{t("landing.how.eyebrow")}</span>
+          <h2>{t("landing.how.title")}</h2>
         </div>
         <div className="landing-steps">
-          {STEPS.map((step) => (
+          {steps.map((step) => (
             <article key={step.number}>
               <span>{step.number}</span>
               <h3>{step.title}</h3>
@@ -427,51 +433,50 @@ export default function LandingPage() {
 
       <section className="landing-section landing-pricing" id="planos">
         <div className="landing-section-head">
-          <span className="landing-eyebrow">Planos</span>
-          <h2>Comece com a estrutura que o seu negócio precisa</h2>
-          <p>
-            Crie sua conta, escolha o perfil e configure sua operação. Os planos
-            comerciais podem evoluir conforme a sua equipe cresce.
-          </p>
+          <span className="landing-eyebrow">
+            {t("landing.pricing.eyebrow")}
+          </span>
+          <h2>{t("landing.pricing.title")}</h2>
+          <p>{t("landing.pricing.subtitle")}</p>
         </div>
         <div className="landing-pricing-grid">
           <article className="landing-price-card">
-            <span>Essencial</span>
-            <h3>Para começar</h3>
-            <p>Agenda, clientes, serviços e link de agendamento.</p>
+            <span>{t("landing.pricing.essential.name")}</span>
+            <h3>{t("landing.pricing.essential.heading")}</h3>
+            <p>{t("landing.pricing.essential.description")}</p>
             <ul>
-              <li>Agenda e link mágico</li>
-              <li>Cadastro de clientes</li>
-              <li>Serviços e pacotes</li>
+              <li>{t("landing.pricing.essential.point1")}</li>
+              <li>{t("landing.pricing.essential.point2")}</li>
+              <li>{t("landing.pricing.essential.point3")}</li>
             </ul>
             <Link className="button button-ghost" href="/cadastro">
-              Criar conta
+              {t("landing.pricing.essential.cta")}
             </Link>
           </article>
           <article className="landing-price-card landing-price-highlight">
-            <span className="landing-tag">Mais completo</span>
-            <h3>Pro</h3>
-            <p>Operação completa com IA, financeiro e comissões.</p>
+            <span className="landing-tag">{t("landing.pricing.pro.tag")}</span>
+            <h3>{t("landing.pricing.pro.name")}</h3>
+            <p>{t("landing.pricing.pro.description")}</p>
             <ul>
-              <li>Tudo do Essencial</li>
-              <li>SORA IA e automações</li>
-              <li>Financeiro, DRE e folha</li>
+              <li>{t("landing.pricing.pro.point1")}</li>
+              <li>{t("landing.pricing.pro.point2")}</li>
+              <li>{t("landing.pricing.pro.point3")}</li>
             </ul>
             <Link className="button" href="/cadastro">
-              Começar agora
+              {t("landing.pricing.pro.cta")}
             </Link>
           </article>
           <article className="landing-price-card">
-            <span>Rede</span>
-            <h3>Para crescer</h3>
-            <p>Mais equipes, unidades e governança.</p>
+            <span>{t("landing.pricing.network.name")}</span>
+            <h3>{t("landing.pricing.network.heading")}</h3>
+            <p>{t("landing.pricing.network.description")}</p>
             <ul>
-              <li>Tudo do Pro</li>
-              <li>Perfis e permissões</li>
-              <li>Exportação e auditoria</li>
+              <li>{t("landing.pricing.network.point1")}</li>
+              <li>{t("landing.pricing.network.point2")}</li>
+              <li>{t("landing.pricing.network.point3")}</li>
             </ul>
             <Link className="button button-ghost" href="/cadastro">
-              Falar com a equipe
+              {t("landing.pricing.network.cta")}
             </Link>
           </article>
         </div>
@@ -479,11 +484,11 @@ export default function LandingPage() {
 
       <section className="landing-section landing-faq">
         <div className="landing-section-head">
-          <span className="landing-eyebrow">Dúvidas</span>
-          <h2>Perguntas frequentes</h2>
+          <span className="landing-eyebrow">{t("landing.faq.eyebrow")}</span>
+          <h2>{t("landing.faq.title")}</h2>
         </div>
         <div className="landing-faq-grid">
-          {FAQ.map((item) => (
+          {faq.map((item) => (
             <details key={item.question}>
               <summary>{item.question}</summary>
               <p>{item.answer}</p>
@@ -493,21 +498,18 @@ export default function LandingPage() {
       </section>
 
       <section className="landing-final-cta">
-        <span className="landing-eyebrow">Pronto para começar?</span>
-        <h2>Menos planilhas. Mais tempo com seus clientes.</h2>
-        <p>
-          Crie sua conta, escolha o perfil do negócio e comece a organizar a
-          operação hoje.
-        </p>
+        <span className="landing-eyebrow">{t("landing.cta.eyebrow")}</span>
+        <h2>{t("landing.cta.title")}</h2>
+        <p>{t("landing.cta.description")}</p>
         <div className="landing-hero-actions">
           <Link className="button landing-button-large" href="/cadastro">
-            Criar minha conta
+            {t("landing.hero.createAccount")}
           </Link>
           <Link
             className="button button-ghost landing-button-large"
             href="/login"
           >
-            Já sou cliente
+            {t("landing.cta.alreadyCustomer")}
           </Link>
         </div>
       </section>
@@ -515,15 +517,15 @@ export default function LandingPage() {
       <footer className="landing-footer">
         <div>
           <strong>Sora Studio</strong>
-          <span>Gestão para beleza e saúde.</span>
+          <span>{t("landing.footer.tagline")}</span>
         </div>
         <div className="landing-footer-links">
-          <Link href="/login">Entrar</Link>
-          <Link href="/cadastro">Criar conta</Link>
-          <a href="#recursos">Recursos</a>
-          <a href="#planos">Planos</a>
+          <Link href="/login">{t("landing.nav.login")}</Link>
+          <Link href="/cadastro">{t("landing.footer.createAccount")}</Link>
+          <a href="#recursos">{t("landing.nav.features")}</a>
+          <a href="#planos">{t("landing.nav.plans")}</a>
         </div>
-        <small>© 2026 Sora Studio. Todos os direitos reservados.</small>
+        <small>{t("landing.footer.copyright")}</small>
       </footer>
     </main>
   );

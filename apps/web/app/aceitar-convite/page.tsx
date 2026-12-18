@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 
+import { useI18n } from "@/components/i18n-provider";
 import { acceptInvite, ApiError } from "@/lib/api";
 
 export default function AcceptInvitePage() {
+  const { t } = useI18n();
   const [tenantSlug, setTenantSlug] = useState("");
   const [token, setToken] = useState("");
   const [password, setPassword] = useState("");
@@ -24,7 +26,7 @@ export default function AcceptInvitePage() {
     event.preventDefault();
     setError(null);
     if (password !== confirmPassword) {
-      setError("As senhas não conferem.");
+      setError(t("auth.passwordMismatch"));
       return;
     }
     setLoading(true);
@@ -39,7 +41,7 @@ export default function AcceptInvitePage() {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Não foi possível aceitar o convite.",
+          : t("invite.error"),
       );
     } finally {
       setLoading(false);
@@ -53,34 +55,30 @@ export default function AcceptInvitePage() {
           <span className="brand-mark">S</span>
           <div>
             <div className="brand-name">Sora Studio</div>
-            <div className="brand-tag">Convite da equipe</div>
+            <div className="brand-tag">{t("invite.brandTag")}</div>
           </div>
         </div>
-        <h1>Bem-vindo à equipe</h1>
+        <h1>{t("invite.title")}</h1>
 
         {done ? (
           <>
-            <p className="public-notice">
-              Convite aceito e senha definida. Você já pode entrar.
-            </p>
+            <p className="public-notice">{t("invite.success")}</p>
             <Link className="button" href="/login">
-              Entrar no painel
+              {t("auth.loginPanel")}
             </Link>
           </>
         ) : (
           <>
-            <p className="subtitle">
-              Defina sua senha inicial para acessar o painel e o app.
-            </p>
+            <p className="subtitle">{t("invite.subtitle")}</p>
             {error ? <p className="error">{error}</p> : null}
             {!token ? (
-              <p className="error">
-                Convite inválido ou expirado. Peça um novo à gestão.
-              </p>
+              <p className="error">{t("invite.invalidToken")}</p>
             ) : (
               <form onSubmit={handleSubmit}>
                 <div className="field">
-                  <label htmlFor="invite-password">Senha</label>
+                  <label htmlFor="invite-password">
+                    {t("auth.password")}
+                  </label>
                   <input
                     id="invite-password"
                     type="password"
@@ -92,7 +90,9 @@ export default function AcceptInvitePage() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="invite-confirm">Confirmar senha</label>
+                  <label htmlFor="invite-confirm">
+                    {t("auth.confirmPassword")}
+                  </label>
                   <input
                     id="invite-confirm"
                     type="password"
@@ -106,7 +106,9 @@ export default function AcceptInvitePage() {
                   />
                 </div>
                 <button className="button" type="submit" disabled={loading}>
-                  {loading ? "Ativando…" : "Aceitar convite"}
+                  {loading
+                    ? t("invite.submitting")
+                    : t("invite.submit")}
                 </button>
               </form>
             )}

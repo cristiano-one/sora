@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 
+import { useI18n } from "@/components/i18n-provider";
 import { useSettings } from "@/components/settings/settings-context";
 import { ApiError, getTenantExport } from "@/lib/api";
 import { profileOption } from "@/lib/profiles";
 
 export default function DataSettingsPage() {
   const { me, setError } = useSettings();
+  const { t } = useI18n();
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -26,10 +28,10 @@ export default function DataSettingsPage() {
       link.download = `sora-dados-${new Date().toISOString().slice(0, 10)}.json`;
       link.click();
       URL.revokeObjectURL(url);
-      setNotice("Exportação LGPD gerada.");
+      setNotice(t("privacy.exported"));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao exportar dados.",
+        err instanceof ApiError ? err.message : t("privacy.exportError"),
       );
     } finally {
       setExporting(false);
@@ -40,8 +42,8 @@ export default function DataSettingsPage() {
     <div className="page">
       <header className="page-header">
         <div>
-          <h1>Dados &amp; LGPD</h1>
-          <p>Perfil do negócio e portabilidade dos dados da clínica.</p>
+          <h1>{t("privacy.title")}</h1>
+          <p>{t("privacy.subtitle")}</p>
         </div>
       </header>
 
@@ -50,27 +52,27 @@ export default function DataSettingsPage() {
       <div className="admin-grid">
         <section className="panel">
           <div className="panel-title">
-            <h2>Perfil do negócio</h2>
+            <h2>{t("privacy.businessProfileTitle")}</h2>
           </div>
           <p>
             <span className="pill pill-active">
-              {me ? profileOption(me.business_profile).label : "—"}
+              {me
+                ? t(
+                    `privacy.profile.${me.business_profile}`,
+                    undefined,
+                    profileOption(me.business_profile).label,
+                  )
+                : "—"}
             </span>
           </p>
-          <p className="muted-small">
-            O perfil é definido pelo administrador do sistema no console master
-            e controla os módulos clínicos exibidos.
-          </p>
+          <p className="muted-small">{t("privacy.businessProfileNote")}</p>
         </section>
 
         <section className="panel">
           <div className="panel-title">
-            <h2>Portabilidade LGPD</h2>
+            <h2>{t("privacy.portabilityTitle")}</h2>
           </div>
-          <p className="subtitle">
-            Baixe um JSON com clientes, agenda, financeiro, prontuários,
-            consentimentos, créditos e catálogo.
-          </p>
+          <p className="subtitle">{t("privacy.portabilitySubtitle")}</p>
           {me?.role === "OWNER" ? (
             <button
               className="button"
@@ -78,12 +80,12 @@ export default function DataSettingsPage() {
               onClick={handleExport}
               disabled={exporting}
             >
-              {exporting ? "Gerando…" : "Exportar dados (LGPD)"}
+              {exporting
+                ? t("privacy.generating")
+                : t("privacy.exportButton")}
             </button>
           ) : (
-            <p className="error">
-              Exportação exclusiva do dono/gestor.
-            </p>
+            <p className="error">{t("privacy.ownerOnly")}</p>
           )}
         </section>
       </div>

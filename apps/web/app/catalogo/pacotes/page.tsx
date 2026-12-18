@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   createPackage,
@@ -19,6 +20,7 @@ import {
 import { formatPrice } from "@/lib/public";
 
 export default function PackagesPage() {
+  const { t } = useI18n();
   const [me, setMe] = useState<Me | null>(null);
   const [services, setServices] = useState<Service[]>([]);
   const [packages, setPackages] = useState<Package[]>([]);
@@ -50,7 +52,9 @@ export default function PackagesPage() {
       .catch((err) => {
         if (active) {
           setError(
-            err instanceof ApiError ? err.message : "Falha ao carregar pacotes.",
+            err instanceof ApiError
+              ? err.message
+              : t("catalog.packages.loadError"),
           );
         }
       })
@@ -60,7 +64,7 @@ export default function PackagesPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [t]);
 
   function cancelPackageEdit() {
     setEditingPackage(null);
@@ -93,7 +97,7 @@ export default function PackagesPage() {
       .filter(([, quantity]) => quantity > 0)
       .map(([service_id, quantity]) => ({ service_id, quantity }));
     if (!editingPackage && items.length === 0) {
-      setError("Selecione ao menos um serviço para o pacote.");
+      setError(t("catalog.packages.validationNoItems"));
       return;
     }
     setPackageSaving(true);
@@ -118,7 +122,9 @@ export default function PackagesPage() {
       await loadPackages();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao salvar pacote.",
+        err instanceof ApiError
+          ? err.message
+          : t("catalog.packages.saveError"),
       );
     } finally {
       setPackageSaving(false);
@@ -126,7 +132,13 @@ export default function PackagesPage() {
   }
 
   async function handleDeletePackage(item: Package) {
-    if (!window.confirm(`Excluir o pacote ${item.name}?`)) return;
+    if (
+      !window.confirm(
+        t("catalog.packages.confirmDelete", { name: item.name }),
+      )
+    ) {
+      return;
+    }
     setError(null);
     try {
       await deletePackage(item.id);
@@ -134,7 +146,9 @@ export default function PackagesPage() {
       await loadPackages();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao excluir pacote.",
+        err instanceof ApiError
+          ? err.message
+          : t("catalog.packages.deleteError"),
       );
     }
   }
@@ -146,7 +160,9 @@ export default function PackagesPage() {
       await loadPackages();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao atualizar pacote.",
+        err instanceof ApiError
+          ? err.message
+          : t("catalog.packages.updateError"),
       );
     }
   }
@@ -157,7 +173,7 @@ export default function PackagesPage() {
         const service = services.find(
           (candidate) => candidate.id === entry.service_id,
         );
-        return `${service?.name ?? "Serviço"} ×${entry.quantity}`;
+        return `${service?.name ?? t("catalog.packages.fallbackService")} ×${entry.quantity}`;
       })
       .join(" · ");
   }
@@ -167,15 +183,12 @@ export default function PackagesPage() {
       <div className="page">
         <header className="page-header">
           <div>
-            <h1>Pacotes</h1>
-            <p>
-              Combine serviços em pacotes, defina o preço fechado e controle a
-              disponibilidade no link público.
-            </p>
+            <h1>{t("catalog.packages.title")}</h1>
+            <p>{t("catalog.packages.subtitle")}</p>
           </div>
           {isManager ? (
             <Link className="button button-ghost" href="/estoque">
-              Produtos &amp; estoque
+              {t("catalog.packages.productsStockLink")}
             </Link>
           ) : null}
         </header>
@@ -185,24 +198,24 @@ export default function PackagesPage() {
         <div className={`admin-grid ${isManager ? "" : "admin-grid-wide"}`}>
           <section className="panel">
             <div className="panel-title">
-              <h2>Pacotes cadastrados</h2>
+              <h2>{t("catalog.packages.listTitle")}</h2>
               <span className="muted-small">
-                {packages.length} cadastrado(s)
+                {t("catalog.packages.count", { count: packages.length })}
               </span>
             </div>
             {loading ? (
-              <p className="table-empty">Carregando…</p>
+              <p className="table-empty">{t("catalog.packages.loading")}</p>
             ) : packages.length === 0 ? (
-              <p className="table-empty">Nenhum pacote cadastrado.</p>
+              <p className="table-empty">{t("catalog.packages.empty")}</p>
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Pacote</th>
-                      <th>Composição</th>
-                      <th>Preço</th>
-                      <th>Status</th>
+                      <th>{t("catalog.packages.colPackage")}</th>
+                      <th>{t("catalog.packages.colComposition")}</th>
+                      <th>{t("catalog.packages.colPrice")}</th>
+                      <th>{t("catalog.packages.colStatus")}</th>
                       {isManager ? <th /> : null}
                     </tr>
                   </thead>
@@ -223,9 +236,13 @@ export default function PackagesPage() {
                         </td>
                         <td>
                           {item.is_active ? (
-                            <span className="pill pill-active">Ativo</span>
+                            <span className="pill pill-active">
+                              {t("catalog.packages.statusActive")}
+                            </span>
                           ) : (
-                            <span className="pill">Inativo</span>
+                            <span className="pill">
+                              {t("catalog.packages.statusInactive")}
+                            </span>
                           )}
                         </td>
                         {isManager ? (
@@ -236,21 +253,23 @@ export default function PackagesPage() {
                                 type="button"
                                 onClick={() => startPackageEdit(item)}
                               >
-                                Editar
+                                {t("catalog.packages.edit")}
                               </button>
                               <button
                                 className="button button-ghost button-small"
                                 type="button"
                                 onClick={() => togglePackageActive(item)}
                               >
-                                {item.is_active ? "Desativar" : "Ativar"}
+                                {item.is_active
+                                  ? t("catalog.packages.deactivate")
+                                  : t("catalog.packages.activate")}
                               </button>
                               <button
                                 className="button button-ghost button-small button-danger"
                                 type="button"
                                 onClick={() => handleDeletePackage(item)}
                               >
-                                Excluir
+                                {t("catalog.packages.delete")}
                               </button>
                             </div>
                           </td>
@@ -267,7 +286,9 @@ export default function PackagesPage() {
             <section className="panel">
               <div className="panel-title">
                 <h2>
-                  {editingPackage ? "Editar pacote" : "Novo pacote"}
+                  {editingPackage
+                    ? t("catalog.packages.formEditTitle")
+                    : t("catalog.packages.formNewTitle")}
                 </h2>
                 {editingPackage ? (
                   <button
@@ -275,13 +296,15 @@ export default function PackagesPage() {
                     type="button"
                     onClick={cancelPackageEdit}
                   >
-                    Cancelar edição
+                    {t("catalog.packages.cancelEdit")}
                   </button>
                 ) : null}
               </div>
               <form onSubmit={handleSavePackage}>
                 <div className="field">
-                  <label htmlFor="package-name">Nome</label>
+                  <label htmlFor="package-name">
+                    {t("catalog.packages.fieldName")}
+                  </label>
                   <input
                     id="package-name"
                     value={pkgName}
@@ -291,7 +314,9 @@ export default function PackagesPage() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="package-description">Descrição</label>
+                  <label htmlFor="package-description">
+                    {t("catalog.packages.fieldDescription")}
+                  </label>
                   <textarea
                     id="package-description"
                     value={pkgDescription}
@@ -303,7 +328,9 @@ export default function PackagesPage() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="package-price">Preço total (R$)</label>
+                  <label htmlFor="package-price">
+                    {t("catalog.packages.fieldPrice")}
+                  </label>
                   <input
                     id="package-price"
                     value={pkgPrice}
@@ -313,10 +340,10 @@ export default function PackagesPage() {
                 </div>
 
                 <div className="field">
-                  <label>Serviços incluídos</label>
+                  <label>{t("catalog.packages.includedServices")}</label>
                   {services.length === 0 ? (
                     <p className="muted-small">
-                      Cadastre um serviço antes de montar um pacote.
+                      {t("catalog.packages.noServices")}
                     </p>
                   ) : (
                     <div className="package-items">
@@ -359,12 +386,14 @@ export default function PackagesPage() {
                     checked={pkgActive}
                     onChange={(event) => setPkgActive(event.target.checked)}
                   />
-                  <label htmlFor="package-active">Pacote ativo</label>
+                  <label htmlFor="package-active">
+                    {t("catalog.packages.active")}
+                  </label>
                 </div>
 
                 {editingPackage ? (
                   <p className="muted-small">
-                    Para alterar a composição, cadastre um novo pacote.
+                    {t("catalog.packages.editNote")}
                   </p>
                 ) : null}
 
@@ -374,10 +403,10 @@ export default function PackagesPage() {
                   disabled={packageSaving}
                 >
                   {packageSaving
-                    ? "Salvando…"
+                    ? t("catalog.packages.saving")
                     : editingPackage
-                      ? "Salvar alterações"
-                      : "Cadastrar pacote"}
+                      ? t("catalog.packages.saveChanges")
+                      : t("catalog.packages.create")}
                 </button>
               </form>
             </section>

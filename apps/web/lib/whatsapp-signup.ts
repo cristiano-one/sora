@@ -47,6 +47,11 @@ export function parseEmbeddedSignupMessage(
   };
 }
 
+/** Indica fechamento bem-sucedido do Embedded Signup (inclui variantes v4). */
+export function isEmbeddedSignupCompletionEvent(event: string): boolean {
+  return event === "FINISH" || event.startsWith("FINISH_");
+}
+
 /** Aceita somente origens HTTPS do domínio facebook.com (inclui subdomínios). */
 export function isFacebookOrigin(origin: string): boolean {
   try {

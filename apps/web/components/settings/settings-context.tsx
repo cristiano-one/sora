@@ -5,10 +5,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 
+import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   getMe,
@@ -18,6 +20,7 @@ import {
   type TenantSettings,
   type TenantSettingsUpdate,
 } from "@/lib/api";
+import { normalizeLocale } from "@/lib/i18n";
 
 type SettingsContextValue = {
   me: Me | null;
@@ -33,12 +36,18 @@ type SettingsContextValue = {
 const SettingsContext = createContext<SettingsContextValue | null>(null);
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
+  const { setLocale, t } = useI18n();
+  const tRef = useRef(t);
   const [me, setMe] = useState<Me | null>(null);
   const [settings, setSettings] = useState<TenantSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   useEffect(() => {
     let active = true;
@@ -48,14 +57,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setMe(user);
         if (user.role !== "OWNER" && user.role !== "ADMIN") return;
         const data = await getTenantSettings();
-        if (active) setSettings(data);
+        if (active) {
+          setSettings(data);
+          setLocale(normalizeLocale(data.locale));
+        }
       })
       .catch((err) => {
         if (!active) return;
         setError(
           err instanceof ApiError
             ? err.message
-            : "Falha ao carregar configurações.",
+            : tRef.current("settings.loadError"),
         );
       })
       .finally(() => {
@@ -64,7 +76,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [setLocale]);
 
   const save = useCallback(
     async (changes: TenantSettingsUpdate) => {
@@ -74,7 +86,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       try {
         const saved = await updateTenantSettings(changes);
         setSettings(saved);
-        setNotice("Configurações salvas.");
+        if (saved.locale) setLocale(normalizeLocale(saved.locale));
+        setNotice(t("settings.saved"));
         window.dispatchEvent(
           new CustomEvent<string>("sora-theme", {
             detail: saved.theme_primary_color,
@@ -83,16 +96,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         return saved;
       } catch (err) {
         setError(
-          err instanceof ApiError
-            ? err.message
-            : "Falha ao salvar configurações.",
+          err instanceof ApiError ? err.message : t("settings.saveError"),
         );
         return null;
       } finally {
         setSaving(false);
       }
     },
-    [],
+    [setLocale, t],
   );
 
   return (

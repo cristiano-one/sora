@@ -2,10 +2,13 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 
+import { useI18n } from "@/components/i18n-provider";
+import { InfoHint } from "@/components/info-hint";
 import { useSettings } from "@/components/settings/settings-context";
 
 export default function FinanceSettingsPage() {
   const { me, settings, saving, error, notice, save } = useSettings();
+  const { t } = useI18n();
   const [enableTithe, setEnableTithe] = useState(false);
   const [tithePercentage, setTithePercentage] = useState("10.00");
   const [offeringAmount, setOfferingAmount] = useState("0.00");
@@ -45,7 +48,7 @@ export default function FinanceSettingsPage() {
     return (
       <div className="page">
         <p className={error ? "error" : "table-empty"}>
-          {error ?? "Carregando configurações…"}
+          {error ?? t("settings.loading")}
         </p>
       </div>
     );
@@ -55,11 +58,8 @@ export default function FinanceSettingsPage() {
     <div className="page">
       <header className="page-header">
         <div>
-          <h1>Financeiro</h1>
-          <p>
-            Provisão opcional de dízimo e oferta exibida na DRE e no painel
-            financeiro.
-          </p>
+          <h1>{t("settings.finance.title")}</h1>
+          <p>{t("settings.finance.subtitle")}</p>
         </div>
       </header>
 
@@ -67,13 +67,11 @@ export default function FinanceSettingsPage() {
       {notice ? <p className="public-notice">{notice}</p> : null}
 
       {me?.role !== "OWNER" ? (
-        <p className="error">
-          A configuração de dízimo e oferta é exclusiva do dono/gestor.
-        </p>
+        <p className="error">{t("settings.finance.ownerOnly")}</p>
       ) : (
         <section className="panel">
           <div className="panel-title">
-            <h2>Dízimo &amp; oferta</h2>
+            <h2>{t("settings.finance.titheTitle")}</h2>
           </div>
           <form onSubmit={handleSubmit}>
             <div className="checkbox-field">
@@ -84,14 +82,22 @@ export default function FinanceSettingsPage() {
                 onChange={(event) => setEnableTithe(event.target.checked)}
               />
               <label htmlFor="enable-tithe">
-                Ativar controle de dízimo e oferta
+                {t("settings.finance.enableTithe")}
               </label>
             </div>
 
             {enableTithe ? (
               <div className="form-grid">
                 <div className="field">
-                  <label htmlFor="tithe-percentage">Dízimo (%)</label>
+                  <div className="field-label-row">
+                    <label htmlFor="tithe-percentage">
+                      {t("settings.finance.tithePercentage")}
+                    </label>
+                    <InfoHint
+                      text={t("settings.finance.titheHint")}
+                      label={t("settings.finance.titheHelpLabel")}
+                    />
+                  </div>
                   <input
                     id="tithe-percentage"
                     inputMode="decimal"
@@ -102,7 +108,15 @@ export default function FinanceSettingsPage() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="offering-amount">Oferta fixa (R$)</label>
+                  <div className="field-label-row">
+                    <label htmlFor="offering-amount">
+                      {t("settings.finance.offeringLabel")}
+                    </label>
+                    <InfoHint
+                      text={t("settings.finance.offeringHint")}
+                      label={t("settings.finance.offeringHelpLabel")}
+                    />
+                  </div>
                   <input
                     id="offering-amount"
                     inputMode="decimal"
@@ -113,12 +127,13 @@ export default function FinanceSettingsPage() {
               </div>
             ) : null}
 
-            <p className="muted-small">
-              A DRE só mostra as linhas de dízimo/oferta quando a flag estiver
-              ativa. O card de entregas fica em Financeiro → Dízimo &amp; oferta.
-            </p>
+            <p className="muted-small">{t("settings.finance.note")}</p>
             <div className="panel-title section-gap">
-              <h2>NFS-e</h2>
+              <h2>{t("settings.finance.nfseTitle")}</h2>
+              <InfoHint
+                text={t("settings.finance.nfseHint")}
+                label={t("settings.finance.nfseHelpLabel")}
+              />
             </div>
             <div className="checkbox-field">
               <input
@@ -128,23 +143,29 @@ export default function FinanceSettingsPage() {
                 onChange={(event) => setFiscalEnabled(event.target.checked)}
               />
               <label htmlFor="fiscal-enabled">
-                Habilitar emissão de NFS-e
+                {t("settings.finance.enableNfse")}
               </label>
             </div>
             {fiscalEnabled ? (
               <div className="form-grid">
                 <div className="field">
-                  <label htmlFor="fiscal-provider">Provedor</label>
+                  <label htmlFor="fiscal-provider">
+                    {t("settings.finance.provider")}
+                  </label>
                   <select
                     id="fiscal-provider"
                     value={fiscalProvider}
                     onChange={(event) => setFiscalProvider(event.target.value)}
                   >
-                    <option value="mock">Mock (homologação)</option>
+                    <option value="mock">
+                      {t("settings.finance.providerMock")}
+                    </option>
                   </select>
                 </div>
                 <div className="field">
-                  <label htmlFor="fiscal-municipality">Município</label>
+                  <label htmlFor="fiscal-municipality">
+                    {t("settings.finance.municipality")}
+                  </label>
                   <input
                     id="fiscal-municipality"
                     value={fiscalMunicipality}
@@ -154,7 +175,9 @@ export default function FinanceSettingsPage() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="fiscal-service-code">Código do serviço</label>
+                  <label htmlFor="fiscal-service-code">
+                    {t("settings.finance.serviceCode")}
+                  </label>
                   <input
                     id="fiscal-service-code"
                     value={fiscalServiceCode}
@@ -164,7 +187,9 @@ export default function FinanceSettingsPage() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="fiscal-email">E-mail fiscal</label>
+                  <label htmlFor="fiscal-email">
+                    {t("settings.finance.fiscalEmail")}
+                  </label>
                   <input
                     id="fiscal-email"
                     type="email"
@@ -175,7 +200,7 @@ export default function FinanceSettingsPage() {
               </div>
             ) : null}
             <button className="button" type="submit" disabled={saving}>
-              {saving ? "Salvando…" : "Salvar financeiro"}
+              {saving ? t("common.saving") : t("settings.finance.save")}
             </button>
           </form>
         </section>

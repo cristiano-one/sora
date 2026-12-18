@@ -5,43 +5,58 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type FormEvent,
 } from "react";
 
+import { useI18n } from "@/components/i18n-provider";
+import { useTheme } from "@/components/theme-provider";
+import { normalizeLocale } from "@/lib/i18n";
 import {
   ApiError,
+  cancelPublicOwnAppointment,
   confirmMockPublicPayment,
+  confirmPublicOwnAppointment,
   createPublicAppointment,
   createPublicSubscription,
+  getPublicAppointments,
   getPublicAvailability,
+  getPublicBenefits,
   getPublicContext,
+  reschedulePublicOwnAppointment,
   type PublicAppointment,
+  type PublicBenefits,
   type PublicContext,
   type PublicPayment,
   type PublicPlan,
+  type PublicSelfAppointment,
 } from "@/lib/api";
 import {
   formatDateLabel,
+  formatDateOnly,
   formatIsoDate,
   formatTime,
+  isoToTenantDate,
   shiftDate,
   toTenantIso,
   todayInTenant,
 } from "@/lib/agenda";
-import { billingCycleLabel, formatPrice, parseMagicToken } from "@/lib/public";
+import { formatPrice, parseMagicToken } from "@/lib/public";
+import { buildThemeVariables } from "@/lib/theme";
 
-const STATUS_LABEL: Record<string, string> = {
-  SCHEDULED: "Agendado",
-  PENDING_DEPOSIT: "Aguardando sinal",
-  CONFIRMED: "Confirmado",
-  CANCELLED: "Cancelado",
-  EXPIRED: "Expirado",
+const STATUS_KEY: Record<string, string> = {
+  SCHEDULED: "public.status.SCHEDULED",
+  PENDING_DEPOSIT: "public.status.PENDING_DEPOSIT",
+  CONFIRMED: "public.status.CONFIRMED",
+  CANCELLED: "public.status.CANCELLED",
+  EXPIRED: "public.status.EXPIRED",
+  COMPLETED: "public.status.COMPLETED",
+  NO_SHOW: "public.status.NO_SHOW",
 };
 
-const INVALID_LINK_MESSAGE =
-  "Este link é inválido ou expirou. Peça um novo link para a clínica no WhatsApp.";
+const SELF_ACTIVE_STATUSES = ["SCHEDULED", "PENDING_DEPOSIT", "CONFIRMED"];
 
 // Sentinela de UI para "qualquer profissional". Nunca é enviada como UUID;
 // o front converte para `null` nas chamadas da API.
@@ -57,8 +72,25 @@ type PendingPayment = {
 export default function PublicBookingPage() {
   const params = useParams<{ slug: string }>();
   const slug = Array.isArray(params.slug) ? params.slug[0] : params.slug;
+  const { resolvedTheme } = useTheme();
+  const { t, setLocale } = useI18n();
+  const tRef = useRef(t);
   const [token, setToken] = useState<string | null>(null);
   const [context, setContext] = useState<PublicContext | null>(null);
+  const [appointments, setAppointments] = useState<PublicSelfAppointment[]>([]);
+  const [benefits, setBenefits] = useState<PublicBenefits | null>(null);
+  const [appointmentActionId, setAppointmentActionId] = useState<string | null>(
+    null,
+  );
+  const [appointmentError, setAppointmentError] = useState<string | null>(null);
+  const [appointmentNotice, setAppointmentNotice] = useState<string | null>(
+    null,
+  );
+  const [rescheduleId, setRescheduleId] = useState<string | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState(todayInTenant());
+  const [rescheduleSlots, setRescheduleSlots] = useState<string[]>([]);
+  const [rescheduleSlot, setRescheduleSlot] = useState("");
+  const [rescheduleLoading, setRescheduleLoading] = useState(false);
   const [date, setDate] = useState(todayInTenant());
   const [serviceId, setServiceId] = useState("");
   const [professionalId, setProfessionalId] = useState("");
@@ -82,7 +114,11 @@ export default function PublicBookingPage() {
     null,
   );
   const [paymentBusy, setPaymentBusy] = useState(false);
-  const [copyLabel, setCopyLabel] = useState("Copiar código Pix");
+  const [copyLabel, setCopyLabel] = useState(() => t("public.copyPix"));
+
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   useEffect(() => {
     if (!slug) {
@@ -99,10 +135,17 @@ export default function PublicBookingPage() {
 
     let active = true;
     setToken(magic);
-    getPublicContext(slug, magic)
-      .then((data) => {
+    Promise.all([
+      getPublicContext(slug, magic),
+      getPublicAppointments(slug, magic),
+      getPublicBenefits(slug, magic),
+    ])
+      .then(([data, appointmentData, benefitsData]) => {
         if (!active) return;
         setContext(data);
+        setLocale(normalizeLocale(data.locale));
+        setAppointments(appointmentData);
+        setBenefits(benefitsData);
         setFullName(data.client_name ?? "");
         if (data.services.length > 0) {
           setServiceId(data.services[0].id);
@@ -118,7 +161,7 @@ export default function PublicBookingPage() {
         if (err instanceof ApiError && err.status === 401) {
           setLinkInvalid(true);
         } else {
-          setError("Não foi possível abrir a agenda da clínica.");
+          setError(tRef.current("public.contextLoadError"));
         }
       })
       .finally(() => {
@@ -128,7 +171,7 @@ export default function PublicBookingPage() {
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [setLocale, slug]);
 
   const refreshSlots = useCallback(async () => {
     if (!slug || !token || !serviceId || !professionalId || !date) {
@@ -155,7 +198,7 @@ export default function PublicBookingPage() {
       if (err instanceof ApiError && err.status === 401) {
         setLinkInvalid(true);
       } else {
-        setSlotsError("Não foi possível carregar os horários. Tente novamente.");
+        setSlotsError(tRef.current("public.slotsLoadError"));
       }
     } finally {
       setLoadingSlots(false);
@@ -172,6 +215,21 @@ export default function PublicBookingPage() {
     setContext(data);
     return data;
   }, [slug, token]);
+
+  const reloadSelfService = useCallback(async () => {
+    if (!slug || !token) return;
+    const [appointmentData, benefitsData] = await Promise.all([
+      getPublicAppointments(slug, token),
+      getPublicBenefits(slug, token),
+    ]);
+    setAppointments(appointmentData);
+    setBenefits(benefitsData);
+  }, [slug, token]);
+
+  const rescheduleAppointment = useMemo(
+    () => appointments.find((item) => item.id === rescheduleId) ?? null,
+    [appointments, rescheduleId],
+  );
 
   const service = useMemo(
     () => context?.services.find((item) => item.id === serviceId) ?? null,
@@ -195,14 +253,33 @@ export default function PublicBookingPage() {
     (context?.services.length ?? 0) > 0 &&
     (context?.professionals.length ?? 0) > 0;
   const themeStyle = context
-    ? ({ "--primary": context.theme_primary_color } as CSSProperties)
+    ? (buildThemeVariables(
+        context.theme_primary_color,
+        resolvedTheme,
+      ) as CSSProperties)
     : undefined;
+  const activeSubscription = benefits
+    ? benefits.subscription
+    : (context?.subscription ?? null);
+
+  function statusLabel(status: string): string {
+    const key = STATUS_KEY[status];
+    return key ? t(key) : status;
+  }
+
+  function cycleLabel(cycle: "MONTHLY" | "QUARTERLY"): string {
+    return t(
+      cycle === "MONTHLY"
+        ? "public.billingMonthly"
+        : "public.billingQuarterly",
+    );
+  }
 
   function openPayment(next: PendingPayment) {
     setPendingPayment(next);
     setConfirmation(null);
     setError(null);
-    setCopyLabel("Copiar código Pix");
+    setCopyLabel(t("public.copyPix"));
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -218,7 +295,7 @@ export default function PublicBookingPage() {
       !selectedSlot ||
       !fullName.trim()
     ) {
-      setError("Escolha o serviço, o profissional, o horário e informe seu nome.");
+      setError(t("public.fillRequired"));
       return;
     }
 
@@ -240,6 +317,7 @@ export default function PublicBookingPage() {
         });
       } else {
         setConfirmation(appointment);
+        void refreshSelfServiceData();
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     } catch (err) {
@@ -249,14 +327,171 @@ export default function PublicBookingPage() {
         } else if (err.status === 409 || err.status === 422) {
           setError(err.message);
         } else {
-          setError("Não foi possível concluir o agendamento. Tente novamente.");
+          setError(t("public.bookingError"));
         }
       } else {
-        setError("Não foi possível concluir o agendamento. Tente novamente.");
+        setError(t("public.bookingError"));
       }
       await refreshSlots();
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function refreshSelfServiceData() {
+    await reloadSelfService();
+    try {
+      await reloadContext();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setLinkInvalid(true);
+      }
+    }
+  }
+
+  async function loadRescheduleSlots(
+    appointment: PublicSelfAppointment,
+    day: string,
+  ) {
+    if (!slug || !token || !day) {
+      setRescheduleSlots([]);
+      return;
+    }
+    setRescheduleLoading(true);
+    setAppointmentError(null);
+    try {
+      const data = await getPublicAvailability(
+        slug,
+        token,
+        appointment.service_id,
+        appointment.collaborator_id,
+        day,
+      );
+      setRescheduleSlots(data.available_slots);
+      setRescheduleSlot("");
+    } catch (err) {
+      setRescheduleSlots([]);
+      setRescheduleSlot("");
+      if (err instanceof ApiError && err.status === 401) {
+        setLinkInvalid(true);
+      } else {
+        setAppointmentError(t("public.slotsLoadError"));
+      }
+    } finally {
+      setRescheduleLoading(false);
+    }
+  }
+
+  async function openReschedule(appointment: PublicSelfAppointment) {
+    const day = isoToTenantDate(appointment.starts_at);
+    setRescheduleId(appointment.id);
+    setRescheduleDate(day);
+    setRescheduleSlot("");
+    setAppointmentError(null);
+    setAppointmentNotice(null);
+    await loadRescheduleSlots(appointment, day);
+  }
+
+  async function handleConfirmOwnAppointment(
+    appointment: PublicSelfAppointment,
+  ) {
+    if (!slug || !token) return;
+    setAppointmentActionId(appointment.id);
+    setAppointmentError(null);
+    setAppointmentNotice(null);
+    try {
+      await confirmPublicOwnAppointment(slug, token, appointment.id);
+      await refreshSelfServiceData();
+      setAppointmentNotice(t("public.confirmSuccess"));
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 401) setLinkInvalid(true);
+        else if (err.status === 409 || err.status === 422) {
+          setAppointmentError(err.message);
+        } else {
+          setAppointmentError(t("public.confirmError"));
+        }
+      } else {
+        setAppointmentError(t("public.confirmError"));
+      }
+    } finally {
+      setAppointmentActionId(null);
+    }
+  }
+
+  async function handleCancelOwnAppointment(
+    appointment: PublicSelfAppointment,
+  ) {
+    if (!slug || !token) return;
+    if (
+      !window.confirm(
+        t("public.cancelConfirm", { service: appointment.service_name }),
+      )
+    ) {
+      return;
+    }
+    setAppointmentActionId(appointment.id);
+    setAppointmentError(null);
+    setAppointmentNotice(null);
+    try {
+      await cancelPublicOwnAppointment(slug, token, appointment.id);
+      setRescheduleId(null);
+      await refreshSelfServiceData();
+      setAppointmentNotice(t("public.cancelSuccess"));
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 401) setLinkInvalid(true);
+        else if (err.status === 409 || err.status === 422) {
+          setAppointmentError(err.message);
+        } else {
+          setAppointmentError(t("public.cancelError"));
+        }
+      } else {
+        setAppointmentError(t("public.cancelError"));
+      }
+    } finally {
+      setAppointmentActionId(null);
+    }
+  }
+
+  async function handleRescheduleOwnAppointment(
+    event: FormEvent<HTMLFormElement>,
+    appointment: PublicSelfAppointment,
+  ) {
+    event.preventDefault();
+    if (!slug || !token) return;
+    if (!rescheduleSlot) {
+      setAppointmentError(t("public.chooseNewSlot"));
+      return;
+    }
+    setAppointmentActionId(appointment.id);
+    setAppointmentError(null);
+    setAppointmentNotice(null);
+    try {
+      await reschedulePublicOwnAppointment(
+        slug,
+        token,
+        appointment.id,
+        toTenantIso(rescheduleDate, rescheduleSlot),
+      );
+      setRescheduleId(null);
+      setRescheduleSlot("");
+      setRescheduleSlots([]);
+      await refreshSelfServiceData();
+      setAppointmentNotice(t("public.rescheduleSuccess"));
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 401) setLinkInvalid(true);
+        else if (err.status === 409 || err.status === 422) {
+          setAppointmentError(err.message);
+        } else {
+          setAppointmentError(t("public.rescheduleError"));
+        }
+      } else {
+        setAppointmentError(t("public.rescheduleError"));
+      }
+    } finally {
+      setAppointmentActionId(null);
     }
   }
 
@@ -265,7 +500,7 @@ export default function PublicBookingPage() {
     setNotice(null);
     if (!slug || !token) return;
     if (!fullName.trim()) {
-      setError("Informe seu nome antes de assinar o plano.");
+      setError(t("public.nameBeforePlan"));
       return;
     }
 
@@ -283,8 +518,8 @@ export default function PublicBookingPage() {
           plan,
         });
       } else {
-        await reloadContext();
-        setNotice(`Plano ${plan.name} ativado!`);
+        await refreshSelfServiceData();
+        setNotice(t("public.planActivated", { plan: plan.name }));
       }
     } catch (err) {
       if (err instanceof ApiError) {
@@ -293,10 +528,10 @@ export default function PublicBookingPage() {
         } else if (err.status === 409 || err.status === 422) {
           setError(err.message);
         } else {
-          setError("Não foi possível contratar o plano. Tente novamente.");
+          setError(t("public.planError"));
         }
       } else {
-        setError("Não foi possível contratar o plano. Tente novamente.");
+        setError(t("public.planError"));
       }
     } finally {
       setSubscribingPlanId(null);
@@ -320,11 +555,16 @@ export default function PublicBookingPage() {
           payment: result,
         });
         setPendingPayment(null);
+        void refreshSelfServiceData();
       } else {
-        await reloadContext();
+        await refreshSelfServiceData();
         const planName = pendingPayment.plan?.name;
         setPendingPayment(null);
-        setNotice(planName ? `Plano ${planName} ativado!` : "Plano ativado!");
+        setNotice(
+          planName
+            ? t("public.planActivated", { plan: planName })
+            : t("public.planActivatedGeneric"),
+        );
       }
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
@@ -336,14 +576,14 @@ export default function PublicBookingPage() {
           err.message.toLowerCase().includes("expirado")
         ) {
           setPendingPayment(null);
-          setError("O pagamento expirou. Escolha um novo horário.");
+          setError(t("public.paymentExpired"));
         } else {
           setError(err.message);
         }
       } else {
-        setError("Não foi possível confirmar o Pix. Tente novamente.");
+        setError(t("public.pixConfirmError"));
       }
-      await reloadContext();
+      await refreshSelfServiceData();
       await refreshSlots();
     } finally {
       setPaymentBusy(false);
@@ -356,9 +596,9 @@ export default function PublicBookingPage() {
       await navigator.clipboard.writeText(
         pendingPayment.payment.pix_copy_paste,
       );
-      setCopyLabel("Copiado!");
+      setCopyLabel(t("public.pixCopied"));
     } catch {
-      setCopyLabel("Selecione e copie o código");
+      setCopyLabel(t("public.copyPix"));
     }
   }
 
@@ -386,11 +626,11 @@ export default function PublicBookingPage() {
             <div className="brand-mark">S</div>
             <div>
               <div className="brand-name">Sora Studio</div>
-              <div className="brand-tag">Agendamento online</div>
+              <div className="brand-tag">{t("public.brandTag")}</div>
             </div>
           </div>
-          <h1>Link inválido ou expirado</h1>
-          <p className="subtitle">{INVALID_LINK_MESSAGE}</p>
+          <h1>{t("public.invalidTitle")}</h1>
+          <p className="subtitle">{t("public.invalidMessage")}</p>
         </div>
       </main>
     );
@@ -400,7 +640,7 @@ export default function PublicBookingPage() {
     return (
       <main className="public-shell">
         <div className="public-card public-card-narrow">
-          <p className="subtitle">Carregando a agenda da clínica…</p>
+          <p className="subtitle">{t("public.loading")}</p>
         </div>
       </main>
     );
@@ -414,12 +654,12 @@ export default function PublicBookingPage() {
             <div className="brand-mark">S</div>
             <div>
               <div className="brand-name">Sora Studio</div>
-              <div className="brand-tag">Agendamento online</div>
+              <div className="brand-tag">{t("public.brandTag")}</div>
             </div>
           </div>
-          <h1>Não foi possível abrir a agenda</h1>
+          <h1>{t("public.loadErrorTitle")}</h1>
           <p className="subtitle">
-            {error ?? "Tente novamente em instantes ou fale com a clínica."}
+            {error ?? t("public.loadErrorFallback")}
           </p>
         </div>
       </main>
@@ -435,20 +675,19 @@ export default function PublicBookingPage() {
             <div className="brand-mark">S</div>
             <div>
               <div className="brand-name">{context.tenant_name}</div>
-              <div className="brand-tag">Pagamento Pix</div>
+              <div className="brand-tag">{t("public.paymentTag")}</div>
             </div>
           </div>
 
           <h1>
             {pendingPayment.kind === "appointment"
-              ? "Pague o sinal"
-              : "Ative seu plano"}
+              ? t("public.payDepositTitle")
+              : t("public.activatePlanTitle")}
           </h1>
           <p className="subtitle">
-            Escaneie o QR Code ou copie o código Pix. A confirmação libera{" "}
             {pendingPayment.kind === "appointment"
-              ? "o seu horário."
-              : "as cotas do plano."}
+              ? t("public.payDepositSubtitle")
+              : t("public.activatePlanSubtitle")}
           </p>
 
           {pendingPayment.plan ? (
@@ -456,7 +695,7 @@ export default function PublicBookingPage() {
               <strong>{pendingPayment.plan.name}</strong>
               <span>
                 {formatPrice(pendingPayment.plan.price)} ·{" "}
-                {billingCycleLabel(pendingPayment.plan.billing_cycle)}
+                {cycleLabel(pendingPayment.plan.billing_cycle)}
               </span>
             </div>
           ) : null}
@@ -478,7 +717,7 @@ export default function PublicBookingPage() {
           <img
             className="public-qr"
             src={pendingPayment.payment.qr_code_data_uri}
-            alt="QR Code Pix"
+            alt={t("public.pixQrAlt")}
           />
 
           <div className="public-pix-box">
@@ -493,8 +732,9 @@ export default function PublicBookingPage() {
           </div>
 
           <p className="public-note">
-            Expira às {formatTime(pendingPayment.payment.expires_at)}. Depois
-            disso, o horário volta a ficar disponível.
+            {t("public.pixExpires", {
+              time: formatTime(pendingPayment.payment.expires_at),
+            })}
           </p>
 
           <button
@@ -503,7 +743,7 @@ export default function PublicBookingPage() {
             onClick={handlePaymentConfirm}
             disabled={paymentBusy}
           >
-            {paymentBusy ? "Confirmando…" : "Simular pagamento Pix"}
+            {paymentBusy ? t("public.confirming") : t("public.simulatePix")}
           </button>
           <button
             className="button button-ghost"
@@ -511,15 +751,12 @@ export default function PublicBookingPage() {
             onClick={closePayment}
             disabled={paymentBusy}
           >
-            Voltar
+            {t("public.back")}
           </button>
 
           {error ? <p className="error">{error}</p> : null}
 
-          <p className="public-note">
-            Ambiente de demonstração: o botão acima simula a confirmação do
-            Pix. Na produção, o gateway confirma via webhook.
-          </p>
+          <p className="public-note">{t("public.demoNote")}</p>
         </div>
       </main>
     );
@@ -539,59 +776,52 @@ export default function PublicBookingPage() {
           </div>
 
           <div className="public-success-mark">✓</div>
-          <h1>Horário reservado!</h1>
+          <h1>{t("public.reservedTitle")}</h1>
           <p className="subtitle">
             {confirmation.status === "PENDING_DEPOSIT"
-              ? "Seu horário está reservado aguardando o sinal."
-              : "Seu agendamento foi registrado com sucesso."}
+              ? t("public.reservedDeposit")
+              : t("public.reservedSuccess")}
           </p>
 
           <dl className="public-summary">
             <div>
-              <dt>Serviço</dt>
+              <dt>{t("public.service")}</dt>
               <dd>{confirmation.service_name}</dd>
             </div>
             <div>
-              <dt>Profissional</dt>
+              <dt>{t("public.professional")}</dt>
               <dd>{confirmation.collaborator_name}</dd>
             </div>
             <div>
-              <dt>Data</dt>
+              <dt>{t("public.date")}</dt>
               <dd>{formatDateLabel(date)}</dd>
             </div>
             <div>
-              <dt>Horário</dt>
+              <dt>{t("public.time")}</dt>
               <dd>
                 {formatTime(confirmation.starts_at)}–
                 {formatTime(confirmation.ends_at)}
               </dd>
             </div>
             <div>
-              <dt>Status</dt>
-              <dd>
-                {STATUS_LABEL[confirmation.status] ?? confirmation.status}
-              </dd>
+              <dt>{t("public.status")}</dt>
+              <dd>{statusLabel(confirmation.status)}</dd>
             </div>
             {confirmedDeposit ? (
               <div>
-                <dt>Sinal</dt>
+                <dt>{t("public.deposit")}</dt>
                 <dd>{confirmedDeposit}</dd>
               </div>
             ) : null}
           </dl>
 
           {confirmation.used_subscription ? (
-            <p className="public-note">
-              Cota do seu plano utilizada neste agendamento.
-            </p>
+            <p className="public-note">{t("public.quotaUsed")}</p>
           ) : null}
 
           {confirmation.status === "PENDING_DEPOSIT" ? (
             <>
-              <p className="public-note">
-                Pague o sinal para confirmar seu horário. Sem o pagamento, ele
-                é liberado após 10 minutos.
-              </p>
+              <p className="public-note">{t("public.depositNote")}</p>
               {confirmation.payment ? (
                 <button
                   className="button"
@@ -604,19 +834,16 @@ export default function PublicBookingPage() {
                     })
                   }
                 >
-                  Pagar sinal
+                  {t("public.payDeposit")}
                 </button>
               ) : null}
             </>
           ) : (
-            <p className="public-note">
-              Guarde estas informações. Para remarcar, fale com a recepção da
-              clínica.
-            </p>
+            <p className="public-note">{t("public.keepInfo")}</p>
           )}
 
           <button className="button button-ghost" type="button" onClick={resetBooking}>
-            Fazer outro agendamento
+            {t("public.newBooking")}
           </button>
         </div>
       </main>
@@ -630,37 +857,234 @@ export default function PublicBookingPage() {
           <div className="brand-mark">S</div>
           <div>
             <div className="brand-name">{context.tenant_name}</div>
-            <div className="brand-tag">Agendamento online</div>
+            <div className="brand-tag">{t("public.brandTag")}</div>
           </div>
         </div>
 
         <h1>
           {context.client_name
-            ? `Olá, ${context.client_name.split(" ")[0]}!`
-            : "Agende seu horário"}
+            ? t("public.greeting", {
+                name: context.client_name.split(" ")[0],
+              })
+            : t("public.heroTitle")}
         </h1>
-        <p className="subtitle">
-          Escolha o serviço, o profissional e um horário livre. Leva menos de um
-          minuto.
-        </p>
+        <p className="subtitle">{t("public.bookingSubtitle")}</p>
 
         {notice ? <p className="public-notice">{notice}</p> : null}
 
+        {context.client_name || appointments.length > 0 ? (
+          <section className="public-step public-self-service">
+            <h2>{t("public.myAppointments")}</h2>
+            {appointmentError ? (
+              <p className="error">{appointmentError}</p>
+            ) : null}
+            {appointmentNotice ? (
+              <p className="public-notice">{appointmentNotice}</p>
+            ) : null}
+            {appointments.length === 0 ? (
+              <p className="public-empty">{t("public.noSelfAppointments")}</p>
+            ) : (
+              <div className="public-appointments">
+                {appointments.map((appointment) => {
+                  const busy = appointmentActionId === appointment.id;
+                  const active = SELF_ACTIVE_STATUSES.includes(
+                    appointment.status,
+                  );
+                  const isPast =
+                    new Date(appointment.starts_at).getTime() <= Date.now();
+                  const canConfirm =
+                    appointment.status === "SCHEDULED" && !isPast;
+                  const canReschedule =
+                    (appointment.status === "SCHEDULED" ||
+                      appointment.status === "CONFIRMED") &&
+                    !isPast;
+                  const canCancel = active && !isPast;
+                  const canCheckin =
+                    Boolean(appointment.checkin_url) &&
+                    appointment.status !== "PENDING_DEPOSIT";
+                  return (
+                    <article
+                      className="public-appointment"
+                      key={appointment.id}
+                    >
+                      <div className="public-appointment-head">
+                        <div>
+                          <strong>{appointment.service_name}</strong>
+                          <span>{appointment.collaborator_name}</span>
+                        </div>
+                        <span
+                          className={`status status-${appointment.status.toLowerCase()}`}
+                        >
+                          {statusLabel(appointment.status)}
+                        </span>
+                      </div>
+                      <div className="public-appointment-meta">
+                        <span>
+                          {formatIsoDate(appointment.starts_at)} ·{" "}
+                          {formatTime(appointment.starts_at)}–
+                          {formatTime(appointment.ends_at)}
+                        </span>
+                        {appointment.used_subscription ? (
+                          <span>{t("public.planQuotaUsed")}</span>
+                        ) : null}
+                        {appointment.checked_in_at ? (
+                          <span>
+                            {t("public.checkedInAt", {
+                              time: formatTime(appointment.checked_in_at),
+                            })}
+                          </span>
+                        ) : null}
+                        {appointment.deposit_amount &&
+                        appointment.status === "PENDING_DEPOSIT" ? (
+                          <span>
+                            {t("public.pendingDeposit", {
+                              amount:
+                                formatPrice(appointment.deposit_amount) ?? "",
+                            })}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div className="public-appointment-actions">
+                        {canConfirm ? (
+                          <button
+                            className="button button-small"
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              handleConfirmOwnAppointment(appointment)
+                            }
+                          >
+                            {busy ? t("public.confirming") : t("public.confirm")}
+                          </button>
+                        ) : null}
+                        {canReschedule ? (
+                          <button
+                            className="button button-ghost button-small"
+                            type="button"
+                            disabled={busy}
+                            onClick={() => openReschedule(appointment)}
+                          >
+                            {t("public.reschedule")}
+                          </button>
+                        ) : null}
+                        {canCancel ? (
+                          <button
+                            className="button button-ghost button-small button-danger"
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              handleCancelOwnAppointment(appointment)
+                            }
+                          >
+                            {t("public.cancel")}
+                          </button>
+                        ) : null}
+                        {canCheckin && appointment.checkin_url ? (
+                          <a
+                            className="button button-ghost button-small"
+                            href={appointment.checkin_url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {t("public.checkIn")}
+                          </a>
+                        ) : null}
+                      </div>
+
+                      {rescheduleId === appointment.id ? (
+                        <form
+                          className="public-reschedule-form"
+                          onSubmit={(event) =>
+                            handleRescheduleOwnAppointment(event, appointment)
+                          }
+                        >
+                          <label>
+                            {t("public.newDate")}
+                            <input
+                              aria-label={t("public.newDateAria")}
+                              type="date"
+                              value={rescheduleDate}
+                              min={todayInTenant()}
+                              onChange={(event) => {
+                                const nextDate = event.target.value;
+                                if (!nextDate) return;
+                                setRescheduleDate(nextDate);
+                                void loadRescheduleSlots(
+                                  appointment,
+                                  nextDate,
+                                );
+                              }}
+                              required
+                            />
+                          </label>
+                          {rescheduleLoading ? (
+                            <p className="public-empty">
+                              {t("public.loadingSlots")}
+                            </p>
+                          ) : rescheduleSlots.length === 0 ? (
+                            <p className="public-empty">
+                              {t("public.noRescheduleSlots")}
+                            </p>
+                          ) : (
+                            <div className="slot-grid">
+                              {rescheduleSlots.map((slot) => (
+                                <button
+                                  key={slot}
+                                  className={`slot ${
+                                    rescheduleSlot === slot ? "active" : ""
+                                  }`}
+                                  type="button"
+                                  onClick={() => setRescheduleSlot(slot)}
+                                >
+                                  {slot}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          <div className="public-appointment-actions">
+                            <button
+                              className="button button-small"
+                              type="submit"
+                              disabled={busy || !rescheduleSlot}
+                            >
+                              {busy
+                                ? t("public.rescheduling")
+                                : t("public.confirmReschedule")}
+                            </button>
+                            <button
+                              className="button button-ghost button-small"
+                              type="button"
+                              onClick={() => setRescheduleId(null)}
+                            >
+                              {t("public.back")}
+                            </button>
+                          </div>
+                        </form>
+                      ) : null}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        ) : null}
+
         {!hasOptions ? (
-          <p className="public-empty">
-            A clínica ainda não disponibilizou horários para agendamento online.
-          </p>
+          <p className="public-empty">{t("public.noOnlineSlots")}</p>
         ) : (
           <form onSubmit={handleSubmit}>
             <section className="public-step">
-              <h2>1. Serviço</h2>
+              <h2>{t("public.stepService")}</h2>
               {onlyService ? (
                 <div className="public-option public-option-single active">
                   <strong>{onlyService.name}</strong>
                   <span>
                     {onlyService.duration_minutes} min
                     {onlyServicePrice ? ` · ${onlyServicePrice}` : ""}
-                    <em className="public-option-badge">Único disponível</em>
+                    <em className="public-option-badge">
+                      {t("public.onlyAvailable")}
+                    </em>
                   </span>
                 </div>
               ) : (
@@ -692,7 +1116,7 @@ export default function PublicBookingPage() {
             </section>
 
             <section className="public-step">
-              <h2>2. Profissional</h2>
+              <h2>{t("public.stepProfessional")}</h2>
               {context.professionals.length > 1 ? (
                 <>
                   <div className="public-options public-options-row">
@@ -706,8 +1130,8 @@ export default function PublicBookingPage() {
                         setSelectedSlot("");
                       }}
                     >
-                      <strong>Qualquer profissional</strong>
-                      <span>Mais horários disponíveis</span>
+                      <strong>{t("public.anyProfessional")}</strong>
+                      <span>{t("public.anyProfessionalHint")}</span>
                     </button>
                     {context.professionals.map((item) => (
                       <button
@@ -727,21 +1151,20 @@ export default function PublicBookingPage() {
                   </div>
                   {professionalId === ANY_PROFESSIONAL ? (
                     <p className="public-note">
-                      Vamos reservar com o primeiro profissional livre nesse
-                      horário.
+                      {t("public.anyProfessionalNote")}
                     </p>
                   ) : null}
                 </>
               ) : onlyProfessional ? (
                 <div className="public-option public-option-single active">
                   <strong>{onlyProfessional.full_name}</strong>
-                  <span>Único disponível</span>
+                  <span>{t("public.onlyAvailable")}</span>
                 </div>
               ) : null}
             </section>
 
             <section className="public-step">
-              <h2>3. Data e horário</h2>
+              <h2>{t("public.stepDateTime")}</h2>
               <div className="public-datebar">
                 <button
                   className="button button-ghost button-small"
@@ -752,7 +1175,7 @@ export default function PublicBookingPage() {
                   ←
                 </button>
                 <input
-                  aria-label="Data"
+                  aria-label={t("public.date")}
                   type="date"
                   value={date}
                   min={todayInTenant()}
@@ -772,17 +1195,15 @@ export default function PublicBookingPage() {
                 </button>
               </div>
               <p className="public-date-label">
-                {date ? formatDateLabel(date) : "Escolha uma data"}
+                {date ? formatDateLabel(date) : t("public.chooseDate")}
               </p>
 
               {slotsError ? (
                 <p className="error">{slotsError}</p>
               ) : loadingSlots ? (
-                <p className="public-empty">Buscando horários livres…</p>
+                <p className="public-empty">{t("public.loadingSlots")}</p>
               ) : slots.length === 0 ? (
-                <p className="public-empty">
-                  Nenhum horário livre neste dia. Tente outra data.
-                </p>
+                <p className="public-empty">{t("public.noSlots")}</p>
               ) : (
                 <div className="slot-grid">
                   {slots.map((slot) => (
@@ -800,49 +1221,53 @@ export default function PublicBookingPage() {
             </section>
 
             <section className="public-step">
-              <h2>4. Seus dados</h2>
+              <h2>{t("public.stepDetails")}</h2>
               <div className="field">
-                <label htmlFor="full-name">Nome completo</label>
+                <label htmlFor="full-name">{t("public.fullName")}</label>
                 <input
                   id="full-name"
                   value={fullName}
                   onChange={(event) => setFullName(event.target.value)}
-                  placeholder="Como devemos chamar você?"
+                  placeholder={t("public.fullNamePlaceholder")}
                   maxLength={255}
                   required
                 />
               </div>
             </section>
 
-            {context.plans.length > 0 || context.subscription ? (
+            {context.plans.length > 0 ||
+            activeSubscription ||
+            (benefits?.credits.length ?? 0) > 0 ? (
               <section className="public-step">
-                <h2>5. Clube de assinatura</h2>
-                {context.subscription ? (
+                <h2>{t("public.stepPlans")}</h2>
+                {activeSubscription ? (
                   <div className="public-subscription">
                     <div className="public-subscription-head">
-                      <strong>{context.subscription.plan_name}</strong>
+                      <strong>{activeSubscription.plan_name}</strong>
                       <span>
-                        Ativo até{" "}
-                        {formatIsoDate(context.subscription.current_period_end)}
+                        {t("public.activeUntil", {
+                          date: formatIsoDate(
+                            activeSubscription.current_period_end,
+                          ),
+                        })}
                       </span>
                     </div>
                     <div className="public-quota-list">
-                      {context.subscription.quotas.map((quota) => (
+                      {activeSubscription.quotas.map((quota) => (
                         <div key={quota.service_id}>
                           <span>{quota.service_name}</span>
                           <strong>
-                            {quota.remaining} de {quota.uses_per_cycle}{" "}
-                            restantes
+                            {t("public.quotaRemaining", {
+                              remaining: quota.remaining,
+                              total: quota.uses_per_cycle,
+                            })}
                           </strong>
                         </div>
                       ))}
                     </div>
-                    <p className="public-note">
-                      Ao agendar um serviço com cota disponível, ela é usada
-                      automaticamente e o sinal é dispensado.
-                    </p>
+                    <p className="public-note">{t("public.quotaNote")}</p>
                   </div>
-                ) : (
+                ) : context.plans.length > 0 ? (
                   <div className="public-plans">
                     {context.plans.map((plan) => (
                       <article className="public-plan" key={plan.id}>
@@ -853,15 +1278,15 @@ export default function PublicBookingPage() {
                           ) : null}
                           <div className="public-plan-price">
                             {formatPrice(plan.price)}{" "}
-                            <small>
-                              {billingCycleLabel(plan.billing_cycle)}
-                            </small>
+                            <small>{cycleLabel(plan.billing_cycle)}</small>
                           </div>
                           <ul>
                             {plan.items.map((item) => (
                               <li key={item.service_id}>
-                                {item.service_name} · {item.uses_per_cycle}x por
-                                ciclo
+                                {item.service_name} ·{" "}
+                                {t("public.planUsesPerCycle", {
+                                  count: item.uses_per_cycle,
+                                })}
                               </li>
                             ))}
                           </ul>
@@ -873,13 +1298,38 @@ export default function PublicBookingPage() {
                           disabled={subscribingPlanId !== null}
                         >
                           {subscribingPlanId === plan.id
-                            ? "Abrindo…"
-                            : "Assinar"}
+                            ? t("public.subscribing")
+                            : t("public.subscribe")}
                         </button>
                       </article>
                     ))}
                   </div>
-                )}
+                ) : null}
+
+                {benefits && benefits.credits.length > 0 ? (
+                  <div className="public-credits">
+                    <strong>{t("public.activeCredits")}</strong>
+                    {benefits.credits.map((credit) => (
+                      <div
+                        className="public-credit-row"
+                        key={`${credit.reference}-${credit.expires_at}`}
+                      >
+                        <span>
+                          {credit.reason === "BIRTHDAY"
+                            ? t("public.birthdayCredit")
+                            : credit.reason}{" "}
+                          ·{" "}
+                          {t("public.validUntil", {
+                            date: formatDateOnly(credit.expires_at),
+                          })}
+                        </span>
+                        <strong>
+                          {formatPrice(credit.remaining_amount)}
+                        </strong>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </section>
             ) : null}
 
@@ -887,7 +1337,9 @@ export default function PublicBookingPage() {
               <div className="public-resume">
                 <strong>{service.name}</strong>
                 <span>
-                  {professional ? professional.full_name : "Qualquer profissional"}{" "}
+                  {professional
+                    ? professional.full_name
+                    : t("public.anyProfessional")}{" "}
                   · {formatDateLabel(date)}
                   {selectedSlot ? ` · ${selectedSlot}` : ""}
                 </span>
@@ -895,15 +1347,14 @@ export default function PublicBookingPage() {
             ) : null}
 
             <button className="button" type="submit" disabled={submitting}>
-              {submitting ? "Reservando…" : "Confirmar agendamento"}
+              {submitting
+                ? t("public.reserving")
+                : t("public.confirmBooking")}
             </button>
 
             {error ? <p className="error">{error}</p> : null}
 
-            <p className="public-note">
-              Ao confirmar, você concorda com o contato da clínica sobre este
-              agendamento.
-            </p>
+            <p className="public-note">{t("public.consentNote")}</p>
           </form>
         )}
       </div>

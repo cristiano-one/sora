@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { useI18n } from "@/components/i18n-provider";
 import {
   ApiError,
   createClient,
@@ -26,6 +27,7 @@ import {
 import { supportsMedicalRecords } from "@/lib/profiles";
 
 export default function ClientsPage() {
+  const { t } = useI18n();
   const [me, setMe] = useState<Me | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
   const [search, setSearch] = useState("");
@@ -41,6 +43,8 @@ export default function ClientsPage() {
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
   const [notes, setNotes] = useState("");
+  const [whatsappOptIn, setWhatsappOptIn] = useState(true);
+  const [automationPaused, setAutomationPaused] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +68,9 @@ export default function ClientsPage() {
       .catch((err) => {
         if (active) {
           setError(
-            err instanceof ApiError ? err.message : "Falha ao carregar clientes.",
+            err instanceof ApiError
+              ? err.message
+              : t("ops.clients.loadError"),
           );
         }
       })
@@ -74,7 +80,7 @@ export default function ClientsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [t]);
 
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -90,7 +96,7 @@ export default function ClientsPage() {
     event.preventDefault();
     setError(null);
     if (!isValidBirthDate(birthDate)) {
-      setError("Data de nascimento inválida. Use dd/mm/aaaa.");
+      setError(t("ops.clients.invalidBirthDate"));
       return;
     }
     setSaving(true);
@@ -113,6 +119,8 @@ export default function ClientsPage() {
           email: email.trim() || null,
           birth_date: birthIso,
           ...address,
+          whatsapp_opt_in: whatsappOptIn,
+          automation_paused: automationPaused,
         });
       } else {
         await createClient({
@@ -121,13 +129,15 @@ export default function ClientsPage() {
           email: email.trim() || undefined,
           birth_date: birthIso,
           ...address,
+          whatsapp_opt_in: whatsappOptIn,
+          automation_paused: automationPaused,
         });
       }
       cancelEdit();
       await loadClients();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao salvar cliente.",
+        err instanceof ApiError ? err.message : t("ops.clients.saveError"),
       );
     } finally {
       setSaving(false);
@@ -148,6 +158,8 @@ export default function ClientsPage() {
     setCity(client.address_city ?? "");
     setState(client.address_state ?? "");
     setNotes(client.notes ?? "");
+    setWhatsappOptIn(client.whatsapp_opt_in);
+    setAutomationPaused(client.automation_paused);
     setError(null);
   }
 
@@ -165,10 +177,17 @@ export default function ClientsPage() {
     setCity("");
     setState("");
     setNotes("");
+    setWhatsappOptIn(true);
+    setAutomationPaused(false);
   }
 
   async function handleDelete(client: Client) {
-    if (!window.confirm(`Excluir o cliente ${client.full_name}?`)) return;
+    if (
+      !window.confirm(
+        t("ops.clients.deleteConfirm", { name: client.full_name }),
+      )
+    )
+      return;
     setError(null);
     try {
       await deleteClient(client.id);
@@ -176,7 +195,7 @@ export default function ClientsPage() {
       await loadClients();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao excluir cliente.",
+        err instanceof ApiError ? err.message : t("ops.clients.deleteError"),
       );
     }
   }
@@ -188,7 +207,7 @@ export default function ClientsPage() {
       await loadClients();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao atualizar cliente.",
+        err instanceof ApiError ? err.message : t("ops.clients.updateError"),
       );
     }
   }
@@ -198,17 +217,14 @@ export default function ClientsPage() {
       <div className="page">
         <header className="page-header">
           <div>
-            <h1>Clientes</h1>
-            <p>
-              Cadastro, score confidencial e bloqueio de agendamento. Telefone
-              mascarado para colaboradores.
-            </p>
+            <h1>{t("ops.clients.title")}</h1>
+            <p>{t("ops.clients.subtitle")}</p>
           </div>
           <div className="page-actions">
             <input
               className="admin-search"
-              aria-label="Buscar cliente"
-              placeholder="Buscar por nome ou telefone"
+              aria-label={t("ops.clients.searchAria")}
+              placeholder={t("ops.clients.searchPlaceholder")}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
@@ -220,24 +236,27 @@ export default function ClientsPage() {
         <div className={`admin-grid ${isManager ? "" : "admin-grid-wide"}`}>
           <section className="panel">
             <div className="panel-title">
-              <h2>Base de clientes</h2>
+              <h2>{t("ops.clients.baseTitle")}</h2>
               <span className="muted-small">
-                {filtered.length} de {clients.length}
+                {t("ops.clients.countOf", {
+                  shown: filtered.length,
+                  total: clients.length,
+                })}
               </span>
             </div>
             {loading ? (
-              <p className="table-empty">Carregando…</p>
+              <p className="table-empty">{t("common.loading")}</p>
             ) : filtered.length === 0 ? (
-              <p className="table-empty">Nenhum cliente encontrado.</p>
+              <p className="table-empty">{t("ops.clients.empty")}</p>
             ) : (
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Nome</th>
-                      <th>Telefone</th>
-                      <th>Score</th>
-                      <th>Status</th>
+                      <th>{t("ops.clients.colName")}</th>
+                      <th>{t("ops.clients.colPhone")}</th>
+                      <th>{t("ops.clients.colScore")}</th>
+                      <th>{t("ops.clients.colStatus")}</th>
                       <th />
                     </tr>
                   </thead>
@@ -262,9 +281,13 @@ export default function ClientsPage() {
                         <td>{client.score}</td>
                         <td>
                           {client.is_blocked ? (
-                            <span className="pill pill-blocked">Bloqueado</span>
+                            <span className="pill pill-blocked">
+                              {t("ops.clients.statusBlocked")}
+                            </span>
                           ) : (
-                            <span className="pill pill-active">Ativo</span>
+                            <span className="pill pill-active">
+                              {t("ops.clients.statusActive")}
+                            </span>
                           )}
                         </td>
                         <td>
@@ -275,7 +298,7 @@ export default function ClientsPage() {
                                 className="button button-ghost button-small"
                                 href={`/clientes/${client.id}`}
                               >
-                                Prontuário
+                                {t("ops.clients.medicalRecord")}
                               </Link>
                             ) : null}
                             {isManager ? (
@@ -285,7 +308,7 @@ export default function ClientsPage() {
                                   type="button"
                                   onClick={() => startEdit(client)}
                                 >
-                                  Editar
+                                  {t("ops.clients.edit")}
                                 </button>
                                 <button
                                   className="button button-ghost button-small"
@@ -293,15 +316,15 @@ export default function ClientsPage() {
                                   onClick={() => toggleBlock(client)}
                                 >
                                   {client.is_blocked
-                                    ? "Desbloquear"
-                                    : "Bloquear"}
+                                    ? t("ops.clients.unblock")
+                                    : t("ops.clients.block")}
                                 </button>
                                 <button
                                   className="button button-ghost button-small button-danger"
                                   type="button"
                                   onClick={() => handleDelete(client)}
                                 >
-                                  Excluir
+                                  {t("ops.clients.delete")}
                                 </button>
                               </>
                             ) : null}
@@ -318,20 +341,26 @@ export default function ClientsPage() {
           {isManager ? (
             <section className="panel">
               <div className="panel-title">
-                <h2>{editing ? "Editar cliente" : "Novo cliente"}</h2>
+                <h2>
+                  {editing
+                    ? t("ops.clients.editTitle")
+                    : t("ops.clients.newTitle")}
+                </h2>
                 {editing ? (
                   <button
                     className="button button-ghost button-small"
                     type="button"
                     onClick={cancelEdit}
                   >
-                    Cancelar edição
+                    {t("ops.clients.cancelEdit")}
                   </button>
                 ) : null}
               </div>
               <form onSubmit={handleSave}>
                 <div className="field">
-                  <label htmlFor="client-name">Nome completo</label>
+                  <label htmlFor="client-name">
+                    {t("ops.clients.fullName")}
+                  </label>
                   <input
                     id="client-name"
                     value={fullName}
@@ -342,20 +371,24 @@ export default function ClientsPage() {
                 </div>
                 <div className="form-grid">
                   <div className="field">
-                    <label htmlFor="client-phone">Telefone</label>
+                    <label htmlFor="client-phone">
+                      {t("ops.clients.phone")}
+                    </label>
                     <input
                       id="client-phone"
                       value={phone}
                       onChange={(event) =>
                         setPhone(formatPhone(event.target.value))
                       }
-                      placeholder="(11) 91234-5678"
+                      placeholder={t("ops.clients.phonePlaceholder")}
                       inputMode="tel"
                       required
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="client-email">E-mail (opcional)</label>
+                    <label htmlFor="client-email">
+                      {t("ops.clients.emailOptional")}
+                    </label>
                     <input
                       id="client-email"
                       type="email"
@@ -364,35 +397,41 @@ export default function ClientsPage() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="client-birth">Data de nascimento</label>
+                    <label htmlFor="client-birth">
+                      {t("ops.clients.birthDate")}
+                    </label>
                     <input
                       id="client-birth"
                       value={birthDate}
                       onChange={(event) =>
                         setBirthDate(formatBirthDate(event.target.value))
                       }
-                      placeholder="dd/mm/aaaa"
+                      placeholder={t("ops.clients.birthDatePlaceholder")}
                       inputMode="numeric"
                       maxLength={10}
                     />
                   </div>
                 </div>
 
-                <h3 className="form-section-title">Endereço</h3>
+                <h3 className="form-section-title">
+                  {t("ops.clients.addressSection")}
+                </h3>
                 <div className="form-grid">
                   <div className="field">
-                    <label htmlFor="client-zip">CEP</label>
+                    <label htmlFor="client-zip">{t("ops.clients.zip")}</label>
                     <input
                       id="client-zip"
                       value={zip}
                       onChange={(event) => setZip(formatZip(event.target.value))}
-                      placeholder="00000-000"
+                      placeholder={t("ops.clients.zipPlaceholder")}
                       inputMode="numeric"
                       maxLength={9}
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="client-street">Logradouro</label>
+                    <label htmlFor="client-street">
+                      {t("ops.clients.street")}
+                    </label>
                     <input
                       id="client-street"
                       value={street}
@@ -401,7 +440,9 @@ export default function ClientsPage() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="client-number">Número</label>
+                    <label htmlFor="client-number">
+                      {t("ops.clients.number")}
+                    </label>
                     <input
                       id="client-number"
                       value={addressNumber}
@@ -410,7 +451,9 @@ export default function ClientsPage() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="client-complement">Complemento</label>
+                    <label htmlFor="client-complement">
+                      {t("ops.clients.complement")}
+                    </label>
                     <input
                       id="client-complement"
                       value={complement}
@@ -419,7 +462,9 @@ export default function ClientsPage() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="client-neighborhood">Bairro</label>
+                    <label htmlFor="client-neighborhood">
+                      {t("ops.clients.neighborhood")}
+                    </label>
                     <input
                       id="client-neighborhood"
                       value={neighborhood}
@@ -428,7 +473,7 @@ export default function ClientsPage() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="client-city">Cidade</label>
+                    <label htmlFor="client-city">{t("ops.clients.city")}</label>
                     <input
                       id="client-city"
                       value={city}
@@ -437,37 +482,65 @@ export default function ClientsPage() {
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="client-state">UF</label>
+                    <label htmlFor="client-state">
+                      {t("ops.clients.state")}
+                    </label>
                     <input
                       id="client-state"
                       value={state}
                       onChange={(event) =>
                         setState(formatState(event.target.value))
                       }
-                      placeholder="SP"
+                      placeholder={t("ops.clients.statePlaceholder")}
                       maxLength={2}
                     />
                   </div>
                 </div>
 
                 <div className="field">
-                  <label htmlFor="client-notes">Observações</label>
+                  <label htmlFor="client-notes">
+                    {t("ops.clients.notes")}
+                  </label>
                   <textarea
                     id="client-notes"
                     value={notes}
                     onChange={(event) => setNotes(event.target.value)}
                     rows={3}
                     maxLength={5000}
-                    placeholder="Preferências, alergias, informações importantes…"
+                    placeholder={t("ops.clients.notesPlaceholder")}
                   />
                 </div>
 
+                <h3 className="form-section-title">
+                  {t("ops.clients.automationSection")}
+                </h3>
+                <label className="checkbox-field">
+                  <input
+                    type="checkbox"
+                    checked={whatsappOptIn}
+                    onChange={(event) =>
+                      setWhatsappOptIn(event.target.checked)
+                    }
+                  />
+                  <span>{t("ops.clients.optInLabel")}</span>
+                </label>
+                <label className="checkbox-field">
+                  <input
+                    type="checkbox"
+                    checked={automationPaused}
+                    onChange={(event) =>
+                      setAutomationPaused(event.target.checked)
+                    }
+                  />
+                  <span>{t("ops.clients.pauseLabel")}</span>
+                </label>
+
                 <button className="button" type="submit" disabled={saving}>
                   {saving
-                    ? "Salvando…"
+                    ? t("common.saving")
                     : editing
-                      ? "Salvar alterações"
-                      : "Cadastrar cliente"}
+                      ? t("ops.clients.saveChanges")
+                      : t("ops.clients.createButton")}
                 </button>
               </form>
             </section>
