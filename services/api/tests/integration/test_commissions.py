@@ -181,6 +181,7 @@ async def test_specific_rule_wins_and_commission_is_snapshotted(
     data = commissions.json()
     assert data["total"] == "18.00"
     assert data["items"][0]["completed_appointments"] == 1
+    assert data["items"][0]["employment_type"] == "EMPLOYEE"
 
 
 async def test_service_default_wins_over_professional_default(

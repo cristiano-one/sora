@@ -24,6 +24,7 @@ from sqlalchemy import select
 pytestmark = [pytest.mark.security, pytest.mark.integration]
 
 CONNECTION = "/api/v1/whatsapp/connection"
+TEST_CONNECTION = "/api/v1/whatsapp/test-connection"
 WEBHOOK = "/api/v1/whatsapp/webhook"
 CONVERSATIONS = "/api/v1/ai/conversations"
 LOGIN = "/api/v1/auth/login"
@@ -55,7 +56,9 @@ def _patch_meta(
     *,
     token: str = "EAAB-token-de-teste",
     fail_exchange: bool = False,
+    fail_subscribe: bool = False,
     fail_unsubscribe: bool = False,
+    fail_details: bool = False,
     fail_register: bool = False,
 ) -> dict[str, list[Any]]:
     calls: dict[str, list[Any]] = {
@@ -74,6 +77,8 @@ def _patch_meta(
 
     async def fake_subscribe(waba_id: str, access_token: str) -> None:
         calls["subscribe"].append((waba_id, access_token))
+        if fail_subscribe:
+            raise MetaWhatsAppError("Falha simulada ao inscrever app")
 
     async def fake_unsubscribe(waba_id: str, access_token: str) -> None:
         calls["unsubscribe"].append((waba_id, access_token))
@@ -85,6 +90,8 @@ def _patch_meta(
         access_token: str,
     ) -> MetaPhoneDetails:
         calls["details"].append((phone_number_id, access_token))
+        if fail_details:
+            raise MetaWhatsAppError("Falha simulada ao consultar número")
         return MetaPhoneDetails(
             display_phone_number="+55 11 99999-0000",
             verified_name="Clínica Teste",
@@ -623,3 +630,215 @@ async def test_connect_requires_six_digit_pin(
         pin="12ab",
     )
     assert response.status_code == 422
+
+
+async def _connect_test_number(
+    auth_client: Any,
+    token: str,
+    *,
+    phone_number_id: str,
+    waba_id: str = "987654321012345",
+    access_token: str = "EAAB-token-homologacao",
+) -> Any:
+    return await auth_client.post(
+        TEST_CONNECTION,
+        headers=_auth(token),
+        json={
+            "phone_number_id": phone_number_id,
+            "waba_id": waba_id,
+            "access_token": access_token,
+        },
+    )
+
+
+async def test_owner_connects_meta_test_number_with_encrypted_token_and_audit(
+    auth_client,
+    tenant_users,
+    database_urls,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "whatsapp_test_number_enabled", True)
+    monkeypatch.setattr(settings, "app_env", "development")
+    calls = _patch_meta(monkeypatch)
+    owner = await _login(
+        auth_client,
+        tenant_users.users[UserRole.OWNER],
+    )
+    phone_number_id = _phone_number_id()
+    access_token = "EAAB-token-homologacao"
+
+    response = await _connect_test_number(
+        auth_client,
+        owner,
+        phone_number_id=phone_number_id,
+        access_token=access_token,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "CONNECTED"
+    assert body["is_test_connection"] is True
+    assert body["display_phone_number"] == "+55 11 99999-0000"
+    assert body["registration_status"] == "REGISTERED"
+    assert body["embedded_signup"]["test_number_enabled"] is True
+    assert access_token not in response.text
+    assert "access_token" not in json.dumps(body)
+
+    assert calls["exchange"] == []
+    assert calls["register"] == []
+    assert calls["subscribe"] == [("987654321012345", access_token)]
+    assert calls["details"] == [(phone_number_id, access_token)]
+
+    account = await _account(database_urls, tenant_users.tenant_id)
+    assert account is not None
+    assert account.is_test_connection is True
+    assert account.status is WhatsAppConnectionStatus.CONNECTED
+    assert account.connected_by == tenant_users.users[UserRole.OWNER].user_id
+    assert account.access_token_encrypted is not None
+    assert account.access_token_encrypted != access_token
+    assert decrypt_text(account.access_token_encrypted) == access_token
+    assert account.registration_pin_encrypted is None
+
+    engine = create_engine(database_urls["owner"])
+    factory = create_session_factory(engine)
+    try:
+        async with factory() as audit_session:
+            audit = await audit_session.scalar(
+                select(AuditLog).where(
+                    AuditLog.tenant_id == tenant_users.tenant_id,
+                    AuditLog.action == "whatsapp.test_connection",
+                )
+            )
+            assert audit is not None
+            assert set((audit.details or {}).keys()) == {
+                "waba_id",
+                "phone_number_id",
+            }
+    finally:
+        await engine.dispose()
+
+    admin = await _login(
+        auth_client,
+        tenant_users.users[UserRole.ADMIN],
+    )
+    read = await auth_client.get(CONNECTION, headers=_auth(admin))
+    assert read.status_code == 200
+    assert read.json()["is_test_connection"] is True
+    assert access_token not in read.text
+
+    disconnected = await auth_client.delete(
+        CONNECTION,
+        headers=_auth(owner),
+    )
+    assert disconnected.status_code == 200, disconnected.text
+    assert disconnected.json()["status"] == "DISCONNECTED"
+    assert disconnected.json()["is_test_connection"] is False
+    account = await _account(database_urls, tenant_users.tenant_id)
+    assert account is not None
+    assert account.is_test_connection is False
+
+
+async def test_test_connection_flag_environment_and_rbac(
+    auth_client,
+    tenant_users,
+    monkeypatch,
+) -> None:
+    _patch_meta(monkeypatch)
+    owner = await _login(
+        auth_client,
+        tenant_users.users[UserRole.OWNER],
+    )
+    admin = await _login(
+        auth_client,
+        tenant_users.users[UserRole.ADMIN],
+    )
+    collaborator = await _login(
+        auth_client,
+        tenant_users.users[UserRole.COLLABORATOR],
+    )
+
+    # Default do ambiente de teste pode variar; força desligado.
+    monkeypatch.setattr(settings, "whatsapp_test_number_enabled", False)
+    disabled = await _connect_test_number(
+        auth_client,
+        owner,
+        phone_number_id=_phone_number_id(),
+    )
+    assert disabled.status_code == 403
+    read = await auth_client.get(CONNECTION, headers=_auth(owner))
+    assert read.status_code == 200
+    assert read.json()["embedded_signup"]["test_number_enabled"] is False
+
+    # Nem mesmo com a flag ligada em produção a rota é liberada.
+    monkeypatch.setattr(settings, "whatsapp_test_number_enabled", True)
+    monkeypatch.setattr(settings, "app_env", "production")
+    production = await _connect_test_number(
+        auth_client,
+        owner,
+        phone_number_id=_phone_number_id(),
+    )
+    assert production.status_code == 403
+    read_prod = await auth_client.get(CONNECTION, headers=_auth(owner))
+    assert read_prod.json()["embedded_signup"]["test_number_enabled"] is False
+
+    monkeypatch.setattr(settings, "app_env", "development")
+    for token in (admin, collaborator):
+        forbidden = await _connect_test_number(
+            auth_client,
+            token,
+            phone_number_id=_phone_number_id(),
+        )
+        assert forbidden.status_code == 403
+
+
+async def test_test_connection_cross_tenant_conflict_and_meta_failure(
+    auth_client,
+    tenant_users,
+    auth_user,
+    database_urls,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(settings, "whatsapp_test_number_enabled", True)
+    monkeypatch.setattr(settings, "app_env", "development")
+    _patch_meta(monkeypatch)
+    owner = await _login(
+        auth_client,
+        tenant_users.users[UserRole.OWNER],
+    )
+    other_owner = await _login(auth_client, auth_user)
+    phone_number_id = _phone_number_id()
+
+    # Falha na validação da Meta desfaz a inscrição e não persiste conexão.
+    failed_calls = _patch_meta(monkeypatch, fail_details=True)
+    broken = await _connect_test_number(
+        auth_client,
+        owner,
+        phone_number_id=phone_number_id,
+        access_token="EAAB-token-falha",
+    )
+    assert broken.status_code == 502
+    assert "EAAB-token-falha" not in broken.text
+    assert await _account(database_urls, tenant_users.tenant_id) is None
+    assert failed_calls["subscribe"] == [
+        ("987654321012345", "EAAB-token-falha")
+    ]
+    assert failed_calls["unsubscribe"] == [
+        ("987654321012345", "EAAB-token-falha")
+    ]
+
+    # Conecta no tenant A e outro tenant não pode reutilizar o phone id.
+    _patch_meta(monkeypatch)
+    connected = await _connect_test_number(
+        auth_client,
+        owner,
+        phone_number_id=phone_number_id,
+    )
+    assert connected.status_code == 200, connected.text
+    conflict = await _connect_test_number(
+        auth_client,
+        other_owner,
+        phone_number_id=phone_number_id,
+    )
+    assert conflict.status_code == 409
+    other_read = await auth_client.get(CONNECTION, headers=_auth(other_owner))
+    assert other_read.status_code == 200
+    assert other_read.json()["phone_number_id"] is None

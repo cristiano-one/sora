@@ -15,6 +15,7 @@ from app.models import (
     AutomationRunStatus,
     AutomationTrigger,
     Client,
+    Tenant,
 )
 from app.modules.whatsapp.service import get_credentials_for_tenant
 from sqlalchemy import func, select
@@ -47,6 +48,15 @@ DEFAULT_RULES: list[dict[str, object]] = [
         "template": (
             "{first_name}, seu atendimento de {service} é hoje às {time}. "
             "Te esperamos!"
+        ),
+    },
+    {
+        "trigger": AutomationTrigger.CHECKIN_REMINDER,
+        "name": "Lembrete de check-in",
+        "delay_minutes": -60,
+        "template": (
+            "Oi {first_name}! Seu atendimento de {service} é hoje às {time}. "
+            "Quando chegar, faça seu check-in por aqui: {checkin_url}"
         ),
     },
     {
@@ -215,15 +225,27 @@ async def schedule_appointment_automations(
         AutomationTrigger.BOOKING_CONFIRMATION,
         AutomationTrigger.REMINDER_24H,
         AutomationTrigger.REMINDER_2H,
+        AutomationTrigger.CHECKIN_REMINDER,
     ):
         rule = by_trigger.get(trigger)
         if rule is None:
             continue
-        scheduled = now if trigger == AutomationTrigger.BOOKING_CONFIRMATION else (
-            appointment.starts_at + timedelta(minutes=rule.delay_minutes)
-        )
-        if scheduled <= now and trigger != AutomationTrigger.BOOKING_CONFIRMATION:
-            continue
+        if trigger == AutomationTrigger.BOOKING_CONFIRMATION:
+            scheduled = now
+        else:
+            scheduled = appointment.starts_at + timedelta(
+                minutes=rule.delay_minutes
+            )
+            if scheduled <= now:
+                # Agendamento criado dentro da janela de check-in: envia assim
+                # que o worker rodar, desde que o atendimento ainda não começou.
+                if (
+                    trigger == AutomationTrigger.CHECKIN_REMINDER
+                    and appointment.starts_at > now
+                ):
+                    scheduled = now
+                else:
+                    continue
         await _add_run(
             session,
             tenant_id=appointment.tenant_id,
@@ -269,6 +291,73 @@ async def schedule_post_service(
     )
     await session.commit()
     await set_tenant_context(session, appointment.tenant_id)
+
+
+async def reschedule_appointment_automations(
+    session: AsyncSession,
+    *,
+    appointment: Appointment,
+) -> None:
+    """Reprograma lembretes pendentes após reagendamento."""
+    rules = await ensure_default_rules(
+        session,
+        tenant_id=appointment.tenant_id,
+    )
+    by_trigger = {
+        rule.trigger: rule for rule in rules if rule.is_active
+    }
+    now = datetime.now(UTC)
+    changed = False
+    for trigger in (
+        AutomationTrigger.REMINDER_24H,
+        AutomationTrigger.REMINDER_2H,
+        AutomationTrigger.CHECKIN_REMINDER,
+    ):
+        if (
+            trigger == AutomationTrigger.CHECKIN_REMINDER
+            and appointment.checked_in_at is not None
+        ):
+            continue
+        rule = by_trigger.get(trigger)
+        if rule is None:
+            continue
+        run = await session.scalar(
+            select(AutomationRun)
+            .where(
+                AutomationRun.tenant_id == appointment.tenant_id,
+                AutomationRun.appointment_id == appointment.id,
+                AutomationRun.rule_id == rule.id,
+            )
+            .limit(1)
+        )
+        scheduled = appointment.starts_at + timedelta(
+            minutes=rule.delay_minutes
+        )
+        if scheduled <= now:
+            if run is not None and run.status == AutomationRunStatus.PENDING:
+                run.status = AutomationRunStatus.SKIPPED
+                run.error = "Reagendamento: lembrete já vencido"
+                changed = True
+            continue
+        if run is None:
+            await _add_run(
+                session,
+                tenant_id=appointment.tenant_id,
+                rule=rule,
+                client_id=appointment.client_id,
+                appointment_id=appointment.id,
+                scheduled_for=scheduled,
+                dedupe_key=f"{trigger.value}:{appointment.id}",
+            )
+        else:
+            run.status = AutomationRunStatus.PENDING
+            run.scheduled_for = scheduled
+            run.sent_at = None
+            run.error = None
+        changed = True
+    if changed:
+        await session.commit()
+        await set_tenant_context(session, appointment.tenant_id)
 
 
 async def skip_pending_for_appointment(
@@ -363,11 +452,23 @@ def _render(
     *,
     client: Client,
     appointment: Appointment | None,
+    tenant_slug: str | None = None,
 ) -> str:
     tz = ZoneInfo(settings.default_tenant_timezone)
+    display_name = (
+        appointment.client_name
+        if appointment is not None and appointment.client_name
+        else client.full_name
+    )
+    checkin_url = ""
+    if appointment is not None and tenant_slug:
+        base = settings.public_booking_base_url.rstrip("/")
+        checkin_url = (
+            f"{base}/checkin/{tenant_slug}/{appointment.checkin_token}"
+        )
     values = {
-        "client_name": client.full_name,
-        "first_name": client.full_name.split(" ")[0],
+        "client_name": display_name,
+        "first_name": display_name.split(" ")[0],
         "phone": client.phone,
         "service": appointment.service.name if appointment else "atendimento",
         "collaborator": (
@@ -383,6 +484,8 @@ def _render(
             if appointment
             else ""
         ),
+        "checkin_url": checkin_url,
+        "checkin_link": checkin_url,
     }
     rendered = template
     for key, value in values.items():
@@ -399,6 +502,8 @@ async def run_due(
 ) -> dict[str, int]:
     moment = now or datetime.now(UTC)
     credentials = await get_credentials_for_tenant(session, tenant_id)
+    tenant = await session.get(Tenant, tenant_id)
+    tenant_slug = tenant.slug if tenant is not None else None
     runs = (
         await session.scalars(
             select(AutomationRun)
@@ -410,6 +515,7 @@ async def run_due(
             )
             .order_by(AutomationRun.scheduled_for)
             .limit(limit)
+            .with_for_update(skip_locked=True, of=AutomationRun)
         )
     ).all()
     sent = failed = skipped = 0
@@ -421,10 +527,27 @@ async def run_due(
             run.error = "Régua ou cliente removido"
             skipped += 1
             continue
+        if not client.whatsapp_opt_in or client.automation_paused:
+            run.status = AutomationRunStatus.SKIPPED
+            run.error = "Preferência de contato do cliente"
+            skipped += 1
+            continue
+        if client.is_blocked:
+            run.status = AutomationRunStatus.SKIPPED
+            run.error = "Cliente bloqueado para atendimento"
+            skipped += 1
+            continue
         appointment = (
             await session.get(Appointment, run.appointment_id)
             if run.appointment_id is not None
             else None
+        )
+        is_checkin_rule = rule.trigger == AutomationTrigger.CHECKIN_REMINDER
+        pre_service_triggers = (
+            AutomationTrigger.BOOKING_CONFIRMATION,
+            AutomationTrigger.REMINDER_24H,
+            AutomationTrigger.REMINDER_2H,
+            AutomationTrigger.CHECKIN_REMINDER,
         )
         if appointment is not None and appointment.status in (
             AppointmentStatus.CANCELLED,
@@ -435,7 +558,45 @@ async def run_due(
             run.error = "Agendamento sem atendimento"
             skipped += 1
             continue
-        text = _render(rule.template, client=client, appointment=appointment)
+        if (
+            appointment is not None
+            and rule.trigger in pre_service_triggers
+            and appointment.starts_at <= moment
+        ):
+            run.status = AutomationRunStatus.SKIPPED
+            run.error = "Horário do atendimento já passou"
+            skipped += 1
+            continue
+        if is_checkin_rule:
+            if appointment is None:
+                run.status = AutomationRunStatus.SKIPPED
+                run.error = "Agendamento ausente para check-in"
+                skipped += 1
+                continue
+            if appointment.status == AppointmentStatus.COMPLETED:
+                run.status = AutomationRunStatus.SKIPPED
+                run.error = "Atendimento já concluído"
+                skipped += 1
+                continue
+            if appointment.status not in (
+                AppointmentStatus.SCHEDULED,
+                AppointmentStatus.CONFIRMED,
+            ):
+                run.status = AutomationRunStatus.SKIPPED
+                run.error = "Agendamento sem confirmação para check-in"
+                skipped += 1
+                continue
+            if appointment.checked_in_at is not None:
+                run.status = AutomationRunStatus.SKIPPED
+                run.error = "Check-in já realizado"
+                skipped += 1
+                continue
+        text = _render(
+            rule.template,
+            client=client,
+            appointment=appointment,
+            tenant_slug=tenant_slug,
+        )
         if await send_whatsapp_message(
             phone=client.phone,
             text=text,

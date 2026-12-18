@@ -11,6 +11,8 @@ from app.db.rls import set_tenant_context
 from app.models import CommissionBase, TenantSettings
 
 DEFAULT_THEME_COLOR = "#4f46e5"
+DEFAULT_LOCALE = "pt-BR"
+SUPPORTED_LOCALES = frozenset({"pt-BR", "en-US", "es-ES"})
 DEFAULT_AGENT_NAME = "Sora"
 DEFAULT_AI_PROVIDER = "mock"
 DEFAULT_AI_MODEL = "openai/gpt-oss-120b"
@@ -41,6 +43,7 @@ def settings_response(
         theme_primary_color=(
             settings.theme_primary_color if settings is not None else DEFAULT_THEME_COLOR
         ),
+        locale=(settings.locale if settings is not None else DEFAULT_LOCALE),
         agent_name=(settings.agent_name if settings is not None else DEFAULT_AGENT_NAME),
         agent_tone=(settings.agent_tone if settings is not None else "acolhedor"),
         agent_welcome_message=(settings.agent_welcome_message if settings is not None else None),
@@ -165,6 +168,11 @@ async def update_tenant_settings(
         settings.deposit_amount_low_score = Decimal(str(amount)) if amount is not None else None
     if "theme_primary_color" in changes:
         settings.theme_primary_color = str(changes["theme_primary_color"])
+    if "locale" in changes:
+        locale_value = str(changes["locale"])
+        if locale_value not in SUPPORTED_LOCALES:
+            raise TenantSettingsValidationError("Idioma não suportado.")
+        settings.locale = locale_value
     if "agent_name" in changes:
         settings.agent_name = str(changes["agent_name"])
     for field in (

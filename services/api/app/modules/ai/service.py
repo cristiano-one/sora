@@ -42,6 +42,12 @@ from app.modules.agenda.public_service import (
     normalize_phone,
 )
 from app.modules.ai.llm import LLM_INTENTS, compose_reply
+from app.modules.ai.privacy import PiiVault
+from app.modules.ai.providers import supported_chat_providers
+from app.modules.ai.whatsapp_agent import (
+    clear_whatsapp_history,
+    run_whatsapp_agent,
+)
 from app.modules.whatsapp.service import get_credentials_for_tenant
 from redis.asyncio import Redis
 from sqlalchemy import func, select
@@ -94,6 +100,48 @@ LOCATION_MARKERS = (
 GREETING_MARKERS = ("oi", "ola", "bom dia", "boa tarde", "boa noite")
 ZERO = Decimal("0.00")
 
+_SIMPLE_BOOKING_RE = re.compile(
+    r"^(?:(?:oi|ola|bom dia|boa tarde|boa noite)[,\s]+)?"
+    r"(?:(?:quero|gostaria de|posso|vou|preciso de|preciso)\s+)?"
+    r"(?:agendar|marcar|reservar)"
+    r"(?:\s+(?:um|uma|meu|minha))?"
+    r"(?:\s+(?:horario|horarios|atendimento|consulta|servico|servicos|link))?$"
+)
+
+
+def _is_simple_booking(normalized: str) -> bool:
+    cleaned = normalized.strip(" .!?")
+    return bool(_SIMPLE_BOOKING_RE.fullmatch(cleaned))
+
+
+def _should_attempt_whatsapp_agent(
+    *,
+    intent: str,
+    normalized: str,
+    tenant_settings: TenantSettings | None,
+    client: Client | None,
+) -> bool:
+    """Aciona o agente somente para dúvidas abertas/fallback ou fluxo complexo.
+
+    Saudações, fluxo simples de link mágico, guardrails e ações humanas
+    continuam no roteador determinístico.
+    """
+    if not settings.ai_whatsapp_agent_enabled:
+        return False
+    if tenant_settings is None or not tenant_settings.ai_api_key_encrypted:
+        return False
+    if tenant_settings.ai_provider not in supported_chat_providers():
+        return False
+    if intent == "fallback":
+        return True
+    if intent == "prices":
+        return True
+    if intent == "booking":
+        if client is not None and client.is_blocked:
+            return False
+        return not _is_simple_booking(normalized)
+    return False
+
 
 class AiTenantNotFoundError(Exception):
     """Clínica inexistente/inativa."""
@@ -115,6 +163,13 @@ def _normalize_text(value: str) -> str:
 
 def _money(value: Decimal) -> str:
     return f"R$ {value:.2f}".replace(".", ",")
+
+
+def mask_conversation_phone(phone: str) -> str:
+    digits = re.sub(r"\D", "", phone)
+    if len(digits) < 10:
+        return "(**) ****-****"
+    return f"({digits[:2]}) {digits[2]}****-{digits[-4:]}"
 
 
 def _message_response(message: AiMessage) -> AiMessageResponse:
@@ -412,13 +467,44 @@ async def handle_tenant_message(
             "valores dos serviços. O que você precisa?"
         )
 
-    if tenant_settings is not None and intent in LLM_INTENTS:
+    agent_attempted = False
+    if tenant_settings is not None and _should_attempt_whatsapp_agent(
+        intent=intent,
+        normalized=normalized,
+        tenant_settings=tenant_settings,
+        client=client,
+    ):
+        agent_attempted = True
+        agent_reply = await run_whatsapp_agent(
+            session,
+            redis,
+            tenant_id=tenant_id,
+            tenant_slug=tenant.slug,
+            phone=digits,
+            text=text,
+            conversation_id=conversation.id,
+            client=client,
+            tenant=tenant,
+            tenant_settings=tenant_settings,
+            fallback_reply=reply,
+        )
+        if agent_reply is not None:
+            reply = agent_reply
+
+    if (
+        not agent_attempted
+        and tenant_settings is not None
+        and intent in LLM_INTENTS
+    ):
         composed = await compose_reply(
             tenant_name=tenant.name,
             tenant_settings=tenant_settings,
             intent=intent,
             user_text=text,
             base_reply=reply,
+            redis=redis,
+            conversation_id=conversation.id,
+            client=client,
         )
         if composed is not None:
             reply = composed
@@ -448,6 +534,8 @@ async def handle_tenant_message(
 
 async def list_conversations(
     session: AsyncSession,
+    *,
+    mask_phone: bool = False,
 ) -> list[AiConversationResponse]:
     conversations = (
         await session.scalars(
@@ -485,7 +573,11 @@ async def list_conversations(
                 if conversation.client is not None
                 else None
             ),
-            phone=conversation.phone,
+            phone=(
+                mask_conversation_phone(conversation.phone)
+                if mask_phone
+                else conversation.phone
+            ),
             status=conversation.status,
             needs_approval=conversation.needs_approval,
             approval_note=conversation.approval_note,
@@ -510,6 +602,8 @@ async def _get_conversation(
 async def conversation_detail(
     session: AsyncSession,
     conversation_id: UUID,
+    *,
+    mask_phone: bool = False,
 ) -> AiConversationDetailResponse:
     conversation = await _get_conversation(session, conversation_id)
     messages = (
@@ -528,7 +622,11 @@ async def conversation_detail(
             if conversation.client is not None
             else None
         ),
-        phone=conversation.phone,
+        phone=(
+            mask_conversation_phone(conversation.phone)
+            if mask_phone
+            else conversation.phone
+        ),
         status=conversation.status,
         needs_approval=conversation.needs_approval,
         approval_note=conversation.approval_note,
@@ -543,6 +641,7 @@ async def takeover_conversation(
     *,
     tenant_id: UUID,
     conversation_id: UUID,
+    mask_phone: bool = False,
 ) -> AiConversationDetailResponse:
     conversation = await _get_conversation(session, conversation_id)
     conversation.status = ConversationStatus.HUMAN
@@ -556,7 +655,11 @@ async def takeover_conversation(
     )
     await session.commit()
     await set_tenant_context(session, tenant_id)
-    return await conversation_detail(session, conversation_id)
+    return await conversation_detail(
+        session,
+        conversation_id,
+        mask_phone=mask_phone,
+    )
 
 
 async def approve_conversation(
@@ -564,6 +667,7 @@ async def approve_conversation(
     *,
     tenant_id: UUID,
     conversation_id: UUID,
+    mask_phone: bool = False,
 ) -> AiConversationDetailResponse:
     """Aprova a exceção solicitada e devolve a conversa para a SORA IA."""
     conversation = await _get_conversation(session, conversation_id)
@@ -594,7 +698,11 @@ async def approve_conversation(
         credentials=credentials,
     )
     await set_tenant_context(session, tenant_id)
-    return await conversation_detail(session, conversation_id)
+    return await conversation_detail(
+        session,
+        conversation_id,
+        mask_phone=mask_phone,
+    )
 
 
 async def send_human_message(
@@ -629,14 +737,31 @@ async def close_conversation(
     *,
     tenant_id: UUID,
     conversation_id: UUID,
+    redis: Redis | None = None,
+    mask_phone: bool = False,
 ) -> AiConversationDetailResponse:
     conversation = await _get_conversation(session, conversation_id)
     conversation.status = ConversationStatus.CLOSED
     conversation.needs_approval = False
     conversation.approval_note = None
     await session.commit()
+    await PiiVault.clear_session(
+        redis,
+        tenant_id=tenant_id,
+        scope="wa",
+        session_id=str(conversation.id),
+    )
+    await clear_whatsapp_history(
+        redis,
+        tenant_id=tenant_id,
+        conversation_id=conversation.id,
+    )
     await set_tenant_context(session, tenant_id)
-    return await conversation_detail(session, conversation_id)
+    return await conversation_detail(
+        session,
+        conversation_id,
+        mask_phone=mask_phone,
+    )
 
 
 async def _birthdays(
@@ -780,7 +905,9 @@ async def list_inbox_checkins(
     return [
         AiCheckinResponse(
             appointment_id=appointment.id,
-            client_name=appointment.client.full_name,
+            client_name=(
+                appointment.client_name or appointment.client.full_name
+            ),
             service_name=appointment.service.name,
             collaborator_name=appointment.collaborator.full_name,
             starts_at=appointment.starts_at,
@@ -856,14 +983,19 @@ async def create_birthday_credits(
         )
         session.add(credit)
         created.append(credit)
-        notifications.append(
-            (
-                client.phone,
-                f"Feliz aniversário, {client.full_name}! "
-                f"Você ganhou {_money(amount)} de crédito na clínica, "
-                "válido por 30 dias.",
+        if (
+            client.whatsapp_opt_in
+            and not client.automation_paused
+            and not client.is_blocked
+        ):
+            notifications.append(
+                (
+                    client.phone,
+                    f"Feliz aniversário, {client.full_name}! "
+                    f"Você ganhou {_money(amount)} de crédito na clínica, "
+                    "válido por 30 dias.",
+                )
             )
-        )
     credentials = await get_credentials_for_tenant(session, tenant_id)
     await session.commit()
     for phone, message in notifications:

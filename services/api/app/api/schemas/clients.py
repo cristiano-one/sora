@@ -32,6 +32,8 @@ class ClientCreateRequest(BaseModel):
         pattern=r"^[A-Z]{2}$",
     )
     notes: str | None = Field(default=None, max_length=5000)
+    whatsapp_opt_in: bool = True
+    automation_paused: bool = False
 
 
 class ClientUpdateRequest(BaseModel):
@@ -59,6 +61,8 @@ class ClientUpdateRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=5000)
     score: int | None = Field(default=None, ge=0, le=100)
     is_blocked: bool | None = None
+    whatsapp_opt_in: bool | None = None
+    automation_paused: bool | None = None
 
 
 class ClientResponse(BaseModel):
@@ -80,6 +84,8 @@ class ClientResponse(BaseModel):
     notes: str | None
     score: int
     is_blocked: bool
+    whatsapp_opt_in: bool
+    automation_paused: bool
 
 
 class ScoreEventCreateRequest(BaseModel):

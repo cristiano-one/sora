@@ -220,7 +220,9 @@ async def export_tenant_data(
         "appointments": [
             {
                 "id": str(appointment.id),
-                "client_name": appointment.client.full_name,
+                "client_name": (
+                    appointment.client_name or appointment.client.full_name
+                ),
                 "service_name": appointment.service.name,
                 "collaborator_name": appointment.collaborator.full_name,
                 "starts_at": _value(appointment.starts_at),

@@ -261,6 +261,7 @@ async def test_context_exposes_only_public_data(
         "tenant_slug",
         "client_name",
         "theme_primary_color",
+        "locale",
         "services",
         "professionals",
         "plans",
@@ -268,6 +269,7 @@ async def test_context_exposes_only_public_data(
     }
     assert body["tenant_slug"] == tenant_users.tenant_slug
     assert body["client_name"] == client["full_name"]
+    assert body["locale"] == "pt-BR"
 
     services = {item["id"]: item for item in body["services"]}
     assert set(services[visible["id"]]) == {
@@ -575,6 +577,118 @@ async def test_public_booking_creates_scheduled_appointment_and_client(
     clients = await auth_client.get(CLIENTS, headers=_auth(token))
     assert clients.status_code == 200
     assert any(item["full_name"] == full_name for item in clients.json())
+
+
+async def test_public_booking_keeps_client_and_previous_appointment_names(
+    auth_client,
+    tenant_users,
+) -> None:
+    """Nome digitado vale só para o novo agendamento.
+
+    O cadastro canônico do telefone e o histórico de agendamentos anteriores
+    não podem ser renomeados por um agendamento feito em nome de outra pessoa.
+    """
+    owner = tenant_users.users[UserRole.OWNER]
+    collaborator = tenant_users.users[UserRole.COLLABORATOR]
+    token = await _login(auth_client, owner)
+    service = await _create_service(auth_client, token)
+    phone = _phone()
+    _, magic = await _magic_link(
+        auth_client,
+        tenant_users.tenant_slug,
+        phone,
+    )
+
+    first = await _public_booking(
+        auth_client,
+        slug=tenant_users.tenant_slug,
+        token=magic,
+        service_id=service["id"],
+        collaborator_id=collaborator.user_id,
+        starts_at=_at(13),
+        full_name="João Antigo",
+    )
+    assert first.status_code == 201, first.text
+    first_id = first.json()["id"]
+
+    _, new_magic = await _magic_link(
+        auth_client,
+        tenant_users.tenant_slug,
+        phone,
+    )
+    second = await _public_booking(
+        auth_client,
+        slug=tenant_users.tenant_slug,
+        token=new_magic,
+        service_id=service["id"],
+        collaborator_id=collaborator.user_id,
+        starts_at=_at(15),
+        full_name="Maria Atualizada",
+    )
+    assert second.status_code == 201, second.text
+    second_id = second.json()["id"]
+
+    agenda = await auth_client.get(
+        APPOINTMENTS,
+        headers=_auth(token),
+        params={"from_date": DAY.isoformat(), "to_date": DAY.isoformat()},
+    )
+    assert agenda.status_code == 200
+    rows = agenda.json()
+    assert len(rows) == 2
+    assert {item["id"]: item["client_name"] for item in rows} == {
+        first_id: "João Antigo",
+        second_id: "Maria Atualizada",
+    }
+
+    first_detail = await auth_client.get(
+        f"{APPOINTMENTS}/{first_id}",
+        headers=_auth(token),
+    )
+    assert first_detail.status_code == 200
+    assert first_detail.json()["client_name"] == "João Antigo"
+    second_detail = await auth_client.get(
+        f"{APPOINTMENTS}/{second_id}",
+        headers=_auth(token),
+    )
+    assert second_detail.status_code == 200
+    assert second_detail.json()["client_name"] == "Maria Atualizada"
+
+    clients = await auth_client.get(CLIENTS, headers=_auth(token))
+    assert clients.status_code == 200
+    matching = [item for item in clients.json() if item["phone"] == phone]
+    assert len(matching) == 1
+    assert matching[0]["full_name"] == "João Antigo"
+
+    second_link = await auth_client.post(
+        f"{APPOINTMENTS}/{second_id}/checkin-link",
+        headers=_auth(token),
+    )
+    assert second_link.status_code == 200, second_link.text
+    checkin = await auth_client.get(
+        f"/api/v1/public/checkin/{tenant_users.tenant_slug}/"
+        f"{second_link.json()['token']}"
+    )
+    assert checkin.status_code == 200, checkin.text
+    assert checkin.json()["client_name"] == "Maria"
+
+    for appointment_id in (first_id, second_id):
+        marked = await auth_client.post(
+            f"{APPOINTMENTS}/{appointment_id}/checkin",
+            headers=_auth(token),
+        )
+        assert marked.status_code == 200, marked.text
+
+    waiting = await auth_client.get(
+        f"{APPOINTMENTS}/waiting-room",
+        headers=_auth(token),
+        params={"date": DAY.isoformat()},
+    )
+    assert waiting.status_code == 200, waiting.text
+    assert {item["id"]: item["client_display_name"] for item in waiting.json()} == {
+        first_id: "João A.",
+        second_id: "Maria A.",
+    }
 
 
 async def test_public_booking_conflict_returns_409(

@@ -12,6 +12,7 @@ from app.api.schemas.whatsapp import (
     WhatsAppConnectionResponse,
     WhatsAppConnectRequest,
     WhatsAppEmbeddedSignupConfig,
+    WhatsAppTestConnectRequest,
 )
 from app.core.audit import client_ip, record_audit
 from app.core.auth.dependencies import (
@@ -39,9 +40,11 @@ from app.modules.whatsapp.service import (
     WhatsAppAlreadyConnectedError,
     WhatsAppConnectionNotFoundError,
     connect_tenant,
+    connect_test_tenant,
     disconnect_tenant,
     get_account,
     resolve_tenant_id_by_phone_number_id,
+    test_connection_enabled,
 )
 from app.modules.whatsapp.webhook import parse_inbound_messages
 
@@ -88,11 +91,15 @@ def _connection_response(
         ),
         connected_at=account.connected_at if account is not None else None,
         last_error=account.last_error if account is not None else None,
+        is_test_connection=(
+            account.is_test_connection if account is not None else False
+        ),
         embedded_signup=WhatsAppEmbeddedSignupConfig(
             enabled=enabled,
             app_id=settings.whatsapp_app_id or None,
             config_id=settings.whatsapp_config_id or None,
             graph_version=settings.whatsapp_graph_version,
+            test_number_enabled=test_connection_enabled(),
         ),
     )
 
@@ -147,6 +154,57 @@ async def connect_endpoint(
         tenant_id=principal.tenant_id,
         actor=principal,
         action="whatsapp.connect",
+        resource_type="tenant_whatsapp_account",
+        resource_id=principal.tenant_id,
+        ip_address=client_ip(request),
+        details={
+            "waba_id": body.waba_id,
+            "phone_number_id": body.phone_number_id,
+        },
+    )
+    return _connection_response(account)
+
+
+@router.post(
+    "/test-connection",
+    response_model=WhatsAppConnectionResponse,
+    summary="Conecta número de teste Meta (homologação local)",
+)
+async def connect_test_endpoint(
+    body: WhatsAppTestConnectRequest,
+    request: Request,
+    principal: Principal = Depends(_require_owner),
+    session: AsyncSession = Depends(get_tenant_session),
+) -> WhatsAppConnectionResponse:
+    if not test_connection_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Conexão de homologação desabilitada.",
+        )
+    try:
+        account = await connect_test_tenant(
+            session,
+            tenant_id=principal.tenant_id,
+            actor_user_id=principal.user_id,
+            waba_id=body.waba_id,
+            phone_number_id=body.phone_number_id,
+            access_token=body.access_token,
+        )
+    except WhatsAppAlreadyConnectedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Este número já está conectado em outra clínica.",
+        ) from exc
+    except MetaWhatsAppError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="whatsapp.test_connection",
         resource_type="tenant_whatsapp_account",
         resource_id=principal.tenant_id,
         ip_address=client_ip(request),

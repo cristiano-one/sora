@@ -262,10 +262,12 @@ async def test_sale_stock_cancel_rbac_and_cross_tenant(
         headers=_auth(token),
         json={
             "name": f"Produto {uuid4().hex[:5]}",
+            "kind": "PRODUCT",
             "unit": "un",
             "quantity": "5",
             "min_quantity": "1",
             "unit_cost": "10.00",
+            "sale_price": "35.00",
         },
     )
     assert inventory.status_code == 201
@@ -282,10 +284,17 @@ async def test_sale_stock_cancel_rbac_and_cross_tenant(
             "inventory_item_id": inventory.json()["id"],
             "description": "Produto estoque",
             "quantity": 2,
-            "unit_price": "30.00",
         },
     )
     assert item.status_code == 201, item.text
+    product_item = next(
+        row
+        for row in item.json()["items"]
+        if row["inventory_item_id"] == inventory.json()["id"]
+    )
+    assert product_item["unit_price"] == "35.00"
+    assert product_item["cost"] == "10.00"
+    assert product_item["total"] == "70.00"
     closed = await auth_client.post(
         f"{SALES}/{sale.json()['id']}/close",
         headers=_auth(token),

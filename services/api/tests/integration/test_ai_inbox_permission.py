@@ -105,19 +105,23 @@ async def test_collaborator_needs_explicit_inbox_permission(
         headers=_auth(collaborator_token),
     )
     assert summary.status_code == 200
+    masked_phone = f"({phone[:2]}) {phone[2]}****-{phone[-4:]}"
     conversations = await auth_client.get(
         CONVERSATIONS,
         headers=_auth(collaborator_token),
     )
     assert conversations.status_code == 200
-    assert any(item["phone"] == phone for item in conversations.json())
+    assert any(
+        item["phone"] == masked_phone for item in conversations.json()
+    )
+    assert all(item["phone"] != phone for item in conversations.json())
 
     detail = await auth_client.get(
         f"{CONVERSATIONS}/{conversation_id}",
         headers=_auth(collaborator_token),
     )
     assert detail.status_code == 200
-    assert detail.json()["phone"] == phone
+    assert detail.json()["phone"] == masked_phone
 
     takeover = await auth_client.post(
         f"{CONVERSATIONS}/{conversation_id}/takeover",
@@ -125,6 +129,7 @@ async def test_collaborator_needs_explicit_inbox_permission(
     )
     assert takeover.status_code == 200, takeover.text
     assert takeover.json()["status"] == "HUMAN"
+    assert takeover.json()["phone"] == masked_phone
 
     reply = await auth_client.post(
         f"{CONVERSATIONS}/{conversation_id}/messages",
@@ -140,6 +145,7 @@ async def test_collaborator_needs_explicit_inbox_permission(
     )
     assert closed.status_code == 200
     assert closed.json()["status"] == "CLOSED"
+    assert closed.json()["phone"] == masked_phone
 
     # ADMIN já tem acesso por papel, mas não deve conseguir abrir WhatsApp/Meta.
     admin_conversations = await auth_client.get(
@@ -147,6 +153,9 @@ async def test_collaborator_needs_explicit_inbox_permission(
         headers=_auth(admin_token),
     )
     assert admin_conversations.status_code == 200
+    assert any(
+        item["phone"] == phone for item in admin_conversations.json()
+    )
     admin_whatsapp = await auth_client.get(
         WHATSAPP,
         headers=_auth(admin_token),

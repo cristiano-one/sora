@@ -26,6 +26,13 @@ from app.db.base import Base
 from app.models.user import CommissionBase
 
 
+class InventoryItemKind(enum.StrEnum):
+    """Finalidade do item de estoque."""
+
+    PRODUCT = "PRODUCT"
+    SUPPLY = "SUPPLY"
+
+
 class StockMovementType(enum.StrEnum):
     """Tipos de movimentação de estoque."""
 
@@ -63,9 +70,18 @@ class InventoryItem(Base):
             "name",
             name="uq_inventory_items_tenant_id_name",
         ),
+        UniqueConstraint(
+            "tenant_id",
+            "sku",
+            name="uq_inventory_items_tenant_id_sku",
+        ),
         CheckConstraint(
             "quantity >= 0 AND min_quantity >= 0 AND unit_cost >= 0",
             name="ck_inventory_items_values",
+        ),
+        CheckConstraint(
+            "sale_price >= 0",
+            name="ck_inventory_items_sale_price",
         ),
         CheckConstraint(
             "commission_percentage IS NULL OR "
@@ -87,6 +103,17 @@ class InventoryItem(Base):
         index=True,
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    sku: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    kind: Mapped[InventoryItemKind] = mapped_column(
+        Enum(
+            InventoryItemKind,
+            name="inventory_item_kind",
+            native_enum=True,
+        ),
+        nullable=False,
+        default=InventoryItemKind.SUPPLY,
+        server_default=text("'SUPPLY'"),
+    )
     unit: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
@@ -106,6 +133,12 @@ class InventoryItem(Base):
         server_default=text("0"),
     )
     unit_cost: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+        default=Decimal("0"),
+        server_default=text("0"),
+    )
+    sale_price: Mapped[Decimal] = mapped_column(
         Numeric(12, 2),
         nullable=False,
         default=Decimal("0"),
@@ -173,6 +206,10 @@ class StockMovement(Base):
     )
     kind: Mapped[str] = mapped_column(String(20), nullable=False)
     quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
+    previous_quantity: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 3),
+        nullable=True,
+    )
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     document_type: Mapped[str | None] = mapped_column(
         String(20),

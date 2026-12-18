@@ -1,12 +1,16 @@
 """Endpoints de folha de pagamento e pró-labore."""
 
 from datetime import date
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.schemas.payroll import (
+    PartnerStatementResponse,
+    PartnerSummaryResponse,
     PayrollEntryCreateRequest,
     PayrollEntryResponse,
     PayrollEntryUpdateRequest,
@@ -19,12 +23,16 @@ from app.core.auth.dependencies import (
 )
 from app.models import PayrollEntry, PayrollKind, User, UserRole
 from app.modules.payroll.service import (
+    PartnerNotFoundError,
     PayrollNotFoundError,
     PayrollValidationError,
     create_payroll_entry,
     delete_payroll_entry,
+    get_partner_statement,
     get_payroll_entry,
+    list_partners_summary,
     list_payroll,
+    partner_statement_csv,
     update_payroll_entry,
 )
 
@@ -49,11 +57,34 @@ def _response(entry: PayrollEntry, user_name: str) -> PayrollEntryResponse:
     )
 
 
+def _validate_period(
+    from_date: date,
+    to_date: date,
+    *,
+    enforce_max_days: bool = False,
+) -> None:
+    if to_date < from_date:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Intervalo de datas inválido",
+        )
+    if enforce_max_days and (to_date - from_date).days > 366:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Intervalo máximo de 366 dias",
+        )
+
+
 def _map_error(exc: Exception) -> HTTPException:
     if isinstance(exc, PayrollNotFoundError):
         return HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Verba de folha não encontrada",
+        )
+    if isinstance(exc, PartnerNotFoundError):
+        return HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuário não encontrado",
         )
     return HTTPException(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -70,19 +101,17 @@ async def list_payroll_endpoint(
     from_date: date = Query(...),
     to_date: date = Query(...),
     user_id: UUID | None = Query(default=None),
+    settlement: Literal["PAYROLL", "PARTNER"] | None = Query(default=None),
     principal: Principal = Depends(_require_owner),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> list[PayrollEntryResponse]:
-    if to_date < from_date:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Intervalo de datas inválido",
-        )
+    _validate_period(from_date, to_date)
     rows = await list_payroll(
         session,
         from_date=from_date,
         to_date=to_date,
         user_id=user_id,
+        settlement=settlement,
     )
     return [_response(entry, name) for entry, name in rows]
 
@@ -120,6 +149,108 @@ async def create_payroll_endpoint(
         details={"kind": entry.kind, "status": entry.status.value},
     )
     return _response(entry, user.full_name if user else "Usuário")
+
+
+@router.get(
+    "/partners/summary",
+    response_model=list[PartnerSummaryResponse],
+    summary="Resumo de comissões e repasses por parceiro/MEI",
+)
+async def partners_summary_endpoint(
+    from_date: date = Query(...),
+    to_date: date = Query(...),
+    principal: Principal = Depends(_require_owner),
+    session: AsyncSession = Depends(get_tenant_session),
+) -> list[PartnerSummaryResponse]:
+    _validate_period(from_date, to_date, enforce_max_days=True)
+    return await list_partners_summary(
+        session,
+        from_date=from_date,
+        to_date=to_date,
+    )
+
+
+@router.get(
+    "/partners/{user_id}/statement",
+    response_model=PartnerStatementResponse,
+    summary="Extrato de comissões e repasses do parceiro",
+)
+async def partner_statement_endpoint(
+    user_id: UUID,
+    request: Request,
+    from_date: date = Query(...),
+    to_date: date = Query(...),
+    principal: Principal = Depends(_require_owner),
+    session: AsyncSession = Depends(get_tenant_session),
+) -> PartnerStatementResponse:
+    _validate_period(from_date, to_date, enforce_max_days=True)
+    try:
+        statement = await get_partner_statement(
+            session,
+            user_id=user_id,
+            from_date=from_date,
+            to_date=to_date,
+        )
+    except (PartnerNotFoundError, PayrollValidationError) as exc:
+        raise _map_error(exc) from exc
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="payroll.partner_statement.read",
+        resource_type="user",
+        resource_id=user_id,
+        ip_address=client_ip(request),
+        details={
+            "from_date": from_date.isoformat(),
+            "to_date": to_date.isoformat(),
+        },
+    )
+    return statement
+
+
+@router.get(
+    "/partners/{user_id}/statement.csv",
+    summary="Exporta extrato de repasses do parceiro em CSV",
+)
+async def partner_statement_csv_endpoint(
+    user_id: UUID,
+    request: Request,
+    from_date: date = Query(...),
+    to_date: date = Query(...),
+    principal: Principal = Depends(_require_owner),
+    session: AsyncSession = Depends(get_tenant_session),
+) -> Response:
+    _validate_period(from_date, to_date, enforce_max_days=True)
+    try:
+        statement = await get_partner_statement(
+            session,
+            user_id=user_id,
+            from_date=from_date,
+            to_date=to_date,
+        )
+    except (PartnerNotFoundError, PayrollValidationError) as exc:
+        raise _map_error(exc) from exc
+    csv_content = partner_statement_csv(statement)
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="payroll.partner_statement.export",
+        resource_type="user",
+        resource_id=user_id,
+        ip_address=client_ip(request),
+        details={
+            "from_date": from_date.isoformat(),
+            "to_date": to_date.isoformat(),
+        },
+    )
+    filename = f"sora-repasse-{user_id}-{from_date}-{to_date}.csv"
+    return Response(
+        content=csv_content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.patch(

@@ -53,6 +53,15 @@ class CheckinLinkResponse(BaseModel):
     token: str
 
 
+class WaitingRoomItemResponse(BaseModel):
+    """Item minimizado para painel/TV da sala de espera."""
+
+    id: UUID
+    client_display_name: str
+    starts_at: datetime
+    checked_in_at: datetime
+
+
 class AvailabilityResponse(BaseModel):
     """Horários livres — nunca revela agendamentos de terceiros."""
 

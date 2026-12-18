@@ -101,6 +101,8 @@ def _client_response(client: Client, role: UserRole) -> ClientResponse:
         notes=notes,
         score=client.score,
         is_blocked=client.is_blocked,
+        whatsapp_opt_in=client.whatsapp_opt_in,
+        automation_paused=client.automation_paused,
     )
 
 
@@ -234,10 +236,15 @@ async def update_client_endpoint(
     session: AsyncSession = Depends(get_tenant_session),
 ) -> ClientResponse:
     client = await _get_client(session, client_id)
+    changes = body.model_dump(exclude_unset=True)
+    previous_preferences = {
+        "whatsapp_opt_in": client.whatsapp_opt_in,
+        "automation_paused": client.automation_paused,
+    }
     updated = await update_client(
         session,
         client=client,
-        changes=body.model_dump(exclude_unset=True),
+        changes=changes,
     )
     await record_audit(
         session,
@@ -248,6 +255,35 @@ async def update_client_endpoint(
         resource_id=updated.id,
         ip_address=client_ip(request),
     )
+    preference_fields = ("whatsapp_opt_in", "automation_paused")
+    preferences_changed = any(
+        field in changes
+        and changes[field] is not None
+        and changes[field] != previous_preferences[field]
+        for field in preference_fields
+    )
+    if preferences_changed:
+        await record_audit(
+            session,
+            tenant_id=principal.tenant_id,
+            actor=principal,
+            action="client.contact_preferences",
+            resource_type="client",
+            resource_id=updated.id,
+            ip_address=client_ip(request),
+            details={
+                "whatsapp_opt_in": updated.whatsapp_opt_in,
+                "automation_paused": updated.automation_paused,
+                "previous_whatsapp_opt_in": previous_preferences[
+                    "whatsapp_opt_in"
+                ],
+                "previous_automation_paused": previous_preferences[
+                    "automation_paused"
+                ],
+                "terms_version": "v1",
+                "purpose": "whatsapp_automations",
+            },
+        )
     return _client_response(updated, principal.role)
 
 

@@ -39,6 +39,7 @@ from app.api.schemas.ai import (
     WhatsAppWebhookRequest,
     WhatsAppWebhookResponse,
 )
+from app.api.schemas.finance import FinancialEntryResponse
 from app.core.audit import client_ip, record_audit
 from app.core.auth.dependencies import (
     Principal,
@@ -384,7 +385,10 @@ async def conversations_endpoint(
     principal: Principal = Depends(_require_ai_inbox),
     session: AsyncSession = Depends(get_tenant_session),
 ) -> list[AiConversationResponse]:
-    return await list_conversations(session)
+    return await list_conversations(
+        session,
+        mask_phone=principal.role is UserRole.COLLABORATOR,
+    )
 
 
 @router.get(
@@ -398,7 +402,11 @@ async def conversation_detail_endpoint(
     session: AsyncSession = Depends(get_tenant_session),
 ) -> AiConversationDetailResponse:
     try:
-        return await conversation_detail(session, conversation_id)
+        return await conversation_detail(
+            session,
+            conversation_id,
+            mask_phone=principal.role is UserRole.COLLABORATOR,
+        )
     except AiConversationNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -422,6 +430,7 @@ async def takeover_endpoint(
             session,
             tenant_id=principal.tenant_id,
             conversation_id=conversation_id,
+            mask_phone=principal.role is UserRole.COLLABORATOR,
         )
     except AiConversationNotFoundError as exc:
         raise HTTPException(
@@ -456,6 +465,7 @@ async def approve_endpoint(
             session,
             tenant_id=principal.tenant_id,
             conversation_id=conversation_id,
+            mask_phone=principal.role is UserRole.COLLABORATOR,
         )
     except AiConversationNotFoundError as exc:
         raise HTTPException(
@@ -526,12 +536,15 @@ async def close_endpoint(
     request: Request,
     principal: Principal = Depends(_require_ai_inbox),
     session: AsyncSession = Depends(get_tenant_session),
+    redis: Redis = Depends(get_redis),
 ) -> AiConversationDetailResponse:
     try:
         result = await close_conversation(
             session,
             tenant_id=principal.tenant_id,
             conversation_id=conversation_id,
+            redis=redis,
+            mask_phone=principal.role is UserRole.COLLABORATOR,
         )
     except AiConversationNotFoundError as exc:
         raise HTTPException(
@@ -631,7 +644,7 @@ async def confirm_command_endpoint(
     redis: Redis = Depends(get_redis),
 ) -> AiCommandConfirmResponse:
     try:
-        appointment = await confirm_draft(
+        result = await confirm_draft(
             session,
             redis,
             principal=principal,
@@ -653,29 +666,60 @@ async def confirm_command_endpoint(
             detail=str(exc),
         ) from exc
 
-    cancelled = appointment.status == AppointmentStatus.CANCELLED
+    if isinstance(result, FinancialEntryResponse):
+        await record_audit(
+            session,
+            tenant_id=principal.tenant_id,
+            actor=principal,
+            action="ai.command.confirm",
+            resource_type="financial_entry",
+            resource_id=result.id,
+            ip_address=client_ip(request),
+            details={
+                "draft_id": str(body.draft_id),
+                "kind": "expense",
+                "status": result.status.value,
+                "category": result.category.value,
+                "amount": str(result.amount),
+                "role": principal.role.value,
+            },
+        )
+        return AiCommandConfirmResponse(
+            message="Despesa lançada com sucesso.",
+            kind="expense",
+            expense_id=result.id,
+            expense_amount=result.amount,
+            expense_category=result.category.value,
+            expense_description=result.description,
+            expense_competence_date=result.competence_date,
+            expense_cash_date=result.cash_date,
+            expense_status=result.status.value,
+        )
+
+    cancelled = result.status == AppointmentStatus.CANCELLED
     await record_audit(
         session,
         tenant_id=principal.tenant_id,
         actor=principal,
         action="ai.command.confirm",
         resource_type="appointment",
-        resource_id=appointment.id,
+        resource_id=result.id,
         ip_address=client_ip(request),
         details={
             "draft_id": str(body.draft_id),
-            "status": appointment.status.value,
+            "status": result.status.value,
             "role": principal.role.value,
         },
     )
     return AiCommandConfirmResponse(
         message=("Agendamento cancelado." if cancelled else "Agendamento confirmado com sucesso."),
-        appointment_id=appointment.id,
-        status=appointment.status.value,
-        starts_at=appointment.starts_at,
-        service_name=appointment.service.name,
-        client_name=appointment.client.full_name,
-        collaborator_name=appointment.collaborator.full_name,
+        kind="appointment",
+        appointment_id=result.id,
+        status=result.status.value,
+        starts_at=result.starts_at,
+        service_name=result.service.name,
+        client_name=result.client.full_name,
+        collaborator_name=result.collaborator.full_name,
     )
 
 

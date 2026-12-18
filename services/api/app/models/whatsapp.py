@@ -5,6 +5,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     Enum,
     ForeignKey,
@@ -94,6 +95,12 @@ class TenantWhatsAppAccount(Base):
         nullable=False,
         default=WhatsAppRegistrationStatus.PENDING,
         server_default=text("'PENDING'"),
+    )
+    is_test_connection: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
     )
     registration_error: Mapped[str | None] = mapped_column(
         String(500),

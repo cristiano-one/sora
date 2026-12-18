@@ -33,10 +33,11 @@ class SaleItemCreateRequest(BaseModel):
 
     @model_validator(mode="after")
     def _validate(self) -> Self:
-        if self.service_id is None and not self.description:
-            raise ValueError("Informe service_id ou description")
-        if self.service_id is None and self.unit_price is None:
-            raise ValueError("unit_price é obrigatório para item manual")
+        if self.service_id is None and self.inventory_item_id is None:
+            if not self.description:
+                raise ValueError("Informe service_id, inventory_item_id ou description")
+            if self.unit_price is None:
+                raise ValueError("unit_price é obrigatório para item manual")
         return self
 
 

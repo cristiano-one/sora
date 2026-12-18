@@ -93,7 +93,7 @@ class AiDraftResponse(BaseModel):
     """Rascunho de ação criado pelo agente, aguardando confirmação."""
 
     id: UUID
-    kind: Literal["schedule", "reschedule", "cancel"]
+    kind: Literal["schedule", "reschedule", "cancel", "expense"]
     summary: str
 
 
@@ -119,15 +119,23 @@ class AiCommandConfirmRequest(BaseModel):
 
 
 class AiCommandConfirmResponse(BaseModel):
-    """Resultado da execução de um rascunho confirmado."""
+    """Resultado da execução de um rascunho confirmado (agenda ou despesa)."""
 
     message: str
-    appointment_id: UUID
-    status: str
-    starts_at: datetime
-    service_name: str
-    client_name: str
-    collaborator_name: str
+    kind: str = "appointment"
+    appointment_id: UUID | None = None
+    status: str | None = None
+    starts_at: datetime | None = None
+    service_name: str | None = None
+    client_name: str | None = None
+    collaborator_name: str | None = None
+    expense_id: UUID | None = None
+    expense_amount: Decimal | None = None
+    expense_category: str | None = None
+    expense_description: str | None = None
+    expense_competence_date: date | None = None
+    expense_cash_date: date | None = None
+    expense_status: str | None = None
 
 
 class AiTranscriptionResponse(BaseModel):

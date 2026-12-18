@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Numeric,
     String,
     Text,
@@ -56,6 +57,12 @@ class Appointment(Base):
             using="gist",
             where=text("status NOT IN ('CANCELLED', 'EXPIRED')"),
         ),
+        Index(
+            "ix_appointments_tenant_status_starts_at",
+            "tenant_id",
+            "status",
+            "starts_at",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -82,6 +89,9 @@ class Appointment(Base):
         nullable=False,
         index=True,
     )
+    # Nome informado no agendamento (ex.: link público para dependente). None
+    # herda o nome atual do cadastro do cliente.
+    client_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     service_id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True),
         ForeignKey("services.id", ondelete="RESTRICT"),

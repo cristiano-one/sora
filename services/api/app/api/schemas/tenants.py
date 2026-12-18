@@ -18,6 +18,13 @@ class CurrentTenantResponse(BaseModel):
     business_profile: BusinessProfile
 
 
+class TenantAppearanceResponse(BaseModel):
+    """Identidade visual e idioma expostos a qualquer usuário autenticado."""
+
+    theme_primary_color: str
+    locale: str
+
+
 class TenantCreateRequest(BaseModel):
     """Dados do cadastro de empresa + OWNER inicial."""
 
@@ -60,6 +67,7 @@ class TenantSettingsResponse(BaseModel):
     deposit_score_threshold: int | None
     deposit_amount_low_score: Decimal | None
     theme_primary_color: str
+    locale: str
     agent_name: str
     agent_tone: str
     agent_welcome_message: str | None
@@ -98,6 +106,10 @@ class TenantSettingsUpdateRequest(BaseModel):
     theme_primary_color: str | None = Field(
         default=None,
         pattern=r"^#[0-9A-Fa-f]{6}$",
+    )
+    locale: str | None = Field(
+        default=None,
+        pattern=r"^(pt-BR|en-US|es-ES)$",
     )
     agent_name: str | None = Field(default=None, min_length=1, max_length=100)
     agent_tone: str | None = Field(default=None, min_length=1, max_length=30)

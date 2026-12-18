@@ -28,6 +28,7 @@ from app.models.finance import (
 from app.models.fiscal import FiscalInvoice, FiscalInvoiceStatus
 from app.models.inventory import (
     InventoryItem,
+    InventoryItemKind,
     StockDocumentType,
     StockMovement,
     StockMovementType,
@@ -103,6 +104,7 @@ __all__ = [
     "FiscalInvoice",
     "FiscalInvoiceStatus",
     "InventoryItem",
+    "InventoryItemKind",
     "LgpdConsent",
     "MedicalRecord",
     "MedicalRecordAttachment",

@@ -96,6 +96,51 @@ async def test_birthday_credits_are_idempotent(
     assert listed.json()[0]["amount"] == "25.00"
 
 
+async def test_birthday_notification_respects_lgpd_opt_out_and_pause(
+    auth_client,
+    tenant_users,
+    monkeypatch,
+) -> None:
+    owner = tenant_users.users[UserRole.OWNER]
+    token = await _login(auth_client, owner)
+    await _set_credit_amount(auth_client, token, "20.00")
+
+    opted_in = await _birthday_client(auth_client, token)
+    opted_out = await _birthday_client(auth_client, token)
+    paused = await _birthday_client(auth_client, token)
+    blocked = await _birthday_client(auth_client, token)
+    for client, payload in (
+        (opted_out, {"whatsapp_opt_in": False}),
+        (paused, {"automation_paused": True}),
+        (blocked, {"is_blocked": True}),
+    ):
+        response = await auth_client.patch(
+            f"{CLIENTS}/{client['id']}",
+            headers=_auth(token),
+            json=payload,
+        )
+        assert response.status_code == 200, response.text
+
+    sent: list[str] = []
+
+    async def fake_send(*, phone: str, text: str, credentials: object) -> bool:
+        del text, credentials
+        sent.append(phone)
+        return True
+
+    from app.modules.ai import service as ai_service
+
+    monkeypatch.setattr(ai_service, "send_whatsapp_message", fake_send)
+
+    response = await auth_client.post(RUN, headers=_auth(token))
+    assert response.status_code == 200, response.text
+    assert len(sent) == 1
+    assert sent[0] == opted_in["phone"]
+    assert opted_out["phone"] not in sent
+    assert paused["phone"] not in sent
+    assert blocked["phone"] not in sent
+
+
 async def test_birthday_credits_disabled_by_default(
     auth_client,
     tenant_users,

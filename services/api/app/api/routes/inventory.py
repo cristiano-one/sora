@@ -27,10 +27,13 @@ from app.modules.inventory.service import (
     add_movement,
     create_item,
     delete_item,
+    delete_movement,
     get_item,
+    get_movement,
     list_items,
     list_movements,
     update_item,
+    update_movement,
 )
 
 router = APIRouter(prefix="/inventory", tags=["inventory"])
@@ -40,18 +43,28 @@ _CENT = Decimal("0.01")
 
 
 def _item_response(item: InventoryItem) -> InventoryItemResponse:
+    margin = (
+        ((item.sale_price - item.unit_cost) / item.sale_price * Decimal("100"))
+        .quantize(_CENT)
+        if item.sale_price > 0
+        else None
+    )
     return InventoryItemResponse(
         id=item.id,
         name=item.name,
+        sku=item.sku,
+        kind=item.kind,
         unit=item.unit,
         quantity=item.quantity,
         min_quantity=item.min_quantity,
         unit_cost=item.unit_cost,
+        sale_price=item.sale_price,
         commission_percentage=item.commission_percentage,
         commission_base=item.commission_base,
         is_active=item.is_active,
         low_stock=item.min_quantity > 0 and item.quantity <= item.min_quantity,
         total_value=(item.quantity * item.unit_cost).quantize(_CENT),
+        margin_percentage=margin,
         created_at=item.created_at,
     )
 
@@ -123,7 +136,7 @@ async def create_item_endpoint(
             tenant_id=principal.tenant_id,
             body=body,
         )
-    except InventoryConflictError as exc:
+    except (InventoryConflictError, InventoryValidationError) as exc:
         raise _map_error(exc) from exc
     await record_audit(
         session,
@@ -133,7 +146,7 @@ async def create_item_endpoint(
         resource_type="inventory_item",
         resource_id=item.id,
         ip_address=client_ip(request),
-        details={"name": item.name},
+        details={"name": item.name, "kind": item.kind.value},
     )
     return _item_response(item)
 
@@ -157,7 +170,11 @@ async def update_item_endpoint(
             item=item,
             changes=body.model_dump(exclude_unset=True),
         )
-    except (InventoryNotFoundError, InventoryConflictError) as exc:
+    except (
+        InventoryNotFoundError,
+        InventoryConflictError,
+        InventoryValidationError,
+    ) as exc:
         raise _map_error(exc) from exc
     await record_audit(
         session,
@@ -237,6 +254,91 @@ async def create_movement_endpoint(
         },
     )
     return _movement_response(movement)
+
+
+@router.patch(
+    "/{item_id}/movements/{movement_id}",
+    response_model=StockMovementResponse,
+    summary="Edita movimentação com validação de saldo",
+)
+async def update_movement_endpoint(
+    item_id: UUID,
+    movement_id: UUID,
+    body: StockMovementCreateRequest,
+    request: Request,
+    principal: Principal = Depends(_require_manager),
+    session: AsyncSession = Depends(get_tenant_session),
+) -> StockMovementResponse:
+    try:
+        item = await get_item(session, item_id)
+        movement = await get_movement(
+            session,
+            item=item,
+            movement_id=movement_id,
+        )
+        updated = await update_movement(
+            session,
+            item=item,
+            movement=movement,
+            body=body,
+        )
+    except (
+        InventoryNotFoundError,
+        InventoryValidationError,
+    ) as exc:
+        raise _map_error(exc) from exc
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="inventory.movement.update",
+        resource_type="stock_movement",
+        resource_id=updated.id,
+        ip_address=client_ip(request),
+        details={
+            "item_id": str(item.id),
+            "kind": updated.kind,
+            "quantity": str(updated.quantity),
+        },
+    )
+    return _movement_response(updated)
+
+
+@router.delete(
+    "/{item_id}/movements/{movement_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Exclui movimentação reconstituindo o saldo validado",
+)
+async def delete_movement_endpoint(
+    item_id: UUID,
+    movement_id: UUID,
+    request: Request,
+    principal: Principal = Depends(_require_manager),
+    session: AsyncSession = Depends(get_tenant_session),
+) -> None:
+    try:
+        item = await get_item(session, item_id)
+        movement = await get_movement(
+            session,
+            item=item,
+            movement_id=movement_id,
+        )
+        await delete_movement(session, item=item, movement=movement)
+    except (
+        InventoryNotFoundError,
+        InventoryValidationError,
+    ) as exc:
+        raise _map_error(exc) from exc
+    await record_audit(
+        session,
+        tenant_id=principal.tenant_id,
+        actor=principal,
+        action="inventory.movement.delete",
+        resource_type="stock_movement",
+        resource_id=movement_id,
+        ip_address=client_ip(request),
+        details={"item_id": str(item_id)},
+    )
 
 
 @router.get(

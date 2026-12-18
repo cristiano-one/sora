@@ -23,6 +23,7 @@ from app.models import (
     UserRole,
 )
 from app.modules.automations.service import (
+    reschedule_appointment_automations,
     schedule_appointment_automations,
     schedule_post_service,
     skip_pending_for_appointment,
@@ -243,6 +244,7 @@ async def _insert_appointment(
     created_by: UUID | None,
     deposit_amount: Decimal | None = None,
     subscription: ClientSubscription | None = None,
+    client_name: str | None = None,
 ) -> Appointment:
     """Insere com lock Redis + EXCLUDE gist (usado nos fluxos interno e público)."""
     ends_at = start + timedelta(minutes=_total_minutes(service))
@@ -290,6 +292,7 @@ async def _insert_appointment(
             tenant_id=tenant_id,
             collaborator_id=collaborator.id,
             client_id=client.id,
+            client_name=client_name,
             service_id=service.id,
             starts_at=start,
             ends_at=ends_at,
@@ -523,6 +526,7 @@ async def update_appointment(
         if token is None:
             raise AgendaBusyError
 
+        old_start = appointment.starts_at
         try:
             appointment.starts_at = start
             appointment.ends_at = ends_at
@@ -565,6 +569,19 @@ async def update_appointment(
                 )
             elif appointment.status == AppointmentStatus.COMPLETED:
                 await schedule_post_service(
+                    session,
+                    appointment=appointment,
+                )
+            elif (
+                start != old_start
+                and appointment.status
+                not in (
+                    AppointmentStatus.CANCELLED,
+                    AppointmentStatus.EXPIRED,
+                    AppointmentStatus.NO_SHOW,
+                )
+            ):
+                await reschedule_appointment_automations(
                     session,
                     appointment=appointment,
                 )
@@ -624,6 +641,7 @@ async def _compute_slots(
     collaborator: User,
     service: Service,
     day: date,
+    exclude_appointment_id: UUID | None = None,
 ) -> AvailabilityResponse:
     """Calcula horários livres (sem expor agendamentos de terceiros)."""
     total = _total_minutes(service)
@@ -635,14 +653,15 @@ async def _compute_slots(
     day_start_utc = day_start.astimezone(UTC)
     day_end_utc = day_end.astimezone(UTC)
 
-    result = await session.scalars(
-        select(Appointment).where(
-            Appointment.collaborator_id == collaborator.id,
-            Appointment.starts_at < day_end_utc,
-            Appointment.ends_at > day_start_utc,
-            Appointment.status.notin_(BLOCKED_STATUSES),
-        )
+    statement = select(Appointment).where(
+        Appointment.collaborator_id == collaborator.id,
+        Appointment.starts_at < day_end_utc,
+        Appointment.ends_at > day_start_utc,
+        Appointment.status.notin_(BLOCKED_STATUSES),
     )
+    if exclude_appointment_id is not None:
+        statement = statement.where(Appointment.id != exclude_appointment_id)
+    result = await session.scalars(statement)
     busy = list(result.all())
 
     slots: list[str] = []

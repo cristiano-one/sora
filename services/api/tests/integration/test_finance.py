@@ -14,6 +14,7 @@ DAY = date(2027, 2, 1)
 APPT_DAY = datetime.now(TZ).date() + timedelta(days=1)
 LOGIN = "/api/v1/auth/login"
 ACCOUNTS = "/api/v1/finance/accounts"
+ACCOUNTS_OPTIONS = "/api/v1/finance/accounts/options"
 ENTRIES = "/api/v1/finance/entries"
 CASH_FLOW = "/api/v1/finance/cash-flow"
 DRE = "/api/v1/finance/dre"
@@ -267,6 +268,7 @@ async def test_commissions_and_net_sales_from_completed_appointments(
     assert commissions.status_code == 200, commissions.text
     item = commissions.json()["items"][0]
     assert item["collaborator_id"] == str(collaborator.user_id)
+    assert item["employment_type"] == "EMPLOYEE"
     assert item["completed_appointments"] == 1
     assert item["gross_revenue"] == "100.00"
     assert item["commission_amount"] == "40.00"
@@ -319,33 +321,144 @@ async def test_finance_is_owner_only(
     auth_client,
     tenant_users,
 ) -> None:
+    owner = tenant_users.users[UserRole.OWNER]
     admin = tenant_users.users[UserRole.ADMIN]
     collaborator = tenant_users.users[UserRole.COLLABORATOR]
-    for user in (admin, collaborator):
-        token = await _login(auth_client, user)
-        for endpoint in (
-            ACCOUNTS,
-            CASH_FLOW,
-            DRE,
-            COMMISSIONS,
-            SALES,
-            EXPORT,
-        ):
-            params = (
-                {"from_date": DAY.isoformat(), "to_date": DAY.isoformat()}
-                if endpoint not in (ACCOUNTS,)
-                else None
-            )
-            response = await auth_client.get(
-                endpoint,
-                headers=_auth(token),
-                params=params,
-            )
-            assert response.status_code == 403, (
-                user.role,
-                endpoint,
-                response.status_code,
-            )
+    owner_token = await _login(auth_client, owner)
+    account = await _create_account(auth_client, owner_token)
+    dates = {"from_date": DAY.isoformat(), "to_date": DAY.isoformat()}
+
+    # ADMIN não acessa DRE, saldos, fluxo de caixa, contas, dízimo nem export.
+    admin_token = await _login(auth_client, admin)
+    for endpoint, params in (
+        (ACCOUNTS, None),
+        (f"{ACCOUNTS}/balances", None),
+        (CASH_FLOW, dates),
+        (DRE, dates),
+        (TITHE, dates),
+        (EXPORT, dates),
+    ):
+        response = await auth_client.get(
+            endpoint,
+            headers=_auth(admin_token),
+            params=params,
+        )
+        assert response.status_code == 403, (
+            admin.role,
+            endpoint,
+            response.status_code,
+        )
+    create_account = await auth_client.post(
+        ACCOUNTS,
+        headers=_auth(admin_token),
+        json={"name": "Conta Admin", "type": "CASH"},
+    )
+    assert create_account.status_code == 403
+    patch_account = await auth_client.patch(
+        f"{ACCOUNTS}/{account['id']}",
+        headers=_auth(admin_token),
+        json={"name": "Conta Alterada"},
+    )
+    assert patch_account.status_code == 403
+    delete_account = await auth_client.delete(
+        f"{ACCOUNTS}/{account['id']}",
+        headers=_auth(admin_token),
+    )
+    assert delete_account.status_code == 403
+
+    # ADMIN opera lançamentos, comissões, vendas e opções de conta.
+    options = await auth_client.get(
+        ACCOUNTS_OPTIONS,
+        headers=_auth(admin_token),
+    )
+    assert options.status_code == 200, options.text
+    assert len(options.json()) == 1
+    option = options.json()[0]
+    assert option == {
+        "id": account["id"],
+        "name": account["name"],
+        "type": "CASH",
+        "is_active": True,
+    }
+    assert "initial_balance" not in option
+    assert "balance" not in option
+
+    listed_entries = await auth_client.get(
+        ENTRIES,
+        headers=_auth(admin_token),
+    )
+    assert listed_entries.status_code == 200
+    created = await _create_entry(
+        auth_client,
+        admin_token,
+        account_id=account["id"],
+        entry_type="EXPENSE",
+        category="RENT",
+        amount="100.00",
+    )
+    assert created.status_code == 201, created.text
+    entry_id = created.json()["id"]
+    updated = await auth_client.patch(
+        f"{ENTRIES}/{entry_id}",
+        headers=_auth(admin_token),
+        json={"description": "Aluguel ajustado"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["description"] == "Aluguel ajustado"
+    deleted = await auth_client.delete(
+        f"{ENTRIES}/{entry_id}",
+        headers=_auth(admin_token),
+    )
+    assert deleted.status_code == 204
+    commissions = await auth_client.get(
+        COMMISSIONS,
+        headers=_auth(admin_token),
+        params=dates,
+    )
+    assert commissions.status_code == 200
+    sales = await auth_client.get(
+        SALES,
+        headers=_auth(admin_token),
+        params=dates,
+    )
+    assert sales.status_code == 200
+
+    # COLLABORATOR continua sem acesso, exceto à própria comissão.
+    collaborator_token = await _login(auth_client, collaborator)
+    for endpoint in (
+        ACCOUNTS,
+        ACCOUNTS_OPTIONS,
+        f"{ACCOUNTS}/balances",
+        ENTRIES,
+        COMMISSIONS,
+        SALES,
+        CASH_FLOW,
+        DRE,
+        TITHE,
+        EXPORT,
+    ):
+        params = (
+            dates
+            if endpoint
+            in (COMMISSIONS, SALES, CASH_FLOW, DRE, TITHE, EXPORT)
+            else None
+        )
+        response = await auth_client.get(
+            endpoint,
+            headers=_auth(collaborator_token),
+            params=params,
+        )
+        assert response.status_code == 403, (
+            collaborator.role,
+            endpoint,
+            response.status_code,
+        )
+    mines = await auth_client.get(
+        MY_COMMISSION,
+        headers=_auth(collaborator_token),
+        params=dates,
+    )
+    assert mines.status_code == 200
 
 
 async def test_finance_is_isolated_between_tenants(
