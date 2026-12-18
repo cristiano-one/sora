@@ -131,15 +131,7 @@ STORAGE_PROVIDER="$(env_get STORAGE_PROVIDER)"
 STORAGE_BUCKET="$(env_get STORAGE_BUCKET)"
 if [ -n "$STORAGE_SRC" ] && [ "$STORAGE_PROVIDER" = "s3" ] && [ -n "$STORAGE_BUCKET" ]; then
   command -v rclone >/dev/null 2>&1 || die "rclone não instalado (necessário para restaurar o storage)."
-  export RCLONE_CONFIG_SRC_TYPE=s3
-  SRC_ACCESS_KEY="$(env_get STORAGE_ACCESS_KEY_ID)"
-  SRC_SECRET_KEY="$(env_get STORAGE_SECRET_ACCESS_KEY)"
-  SRC_ENDPOINT="$(env_get STORAGE_ENDPOINT)"
-  SRC_REGION="$(env_get STORAGE_REGION)"
-  [ -n "$SRC_ACCESS_KEY" ] && export RCLONE_CONFIG_SRC_ACCESS_KEY_ID="$SRC_ACCESS_KEY"
-  [ -n "$SRC_SECRET_KEY" ] && export RCLONE_CONFIG_SRC_SECRET_ACCESS_KEY="$SRC_SECRET_KEY"
-  [ -n "$SRC_ENDPOINT" ] && export RCLONE_CONFIG_SRC_ENDPOINT="$SRC_ENDPOINT"
-  [ -n "$SRC_REGION" ] && export RCLONE_CONFIG_SRC_REGION="$SRC_REGION"
+  rclone_src_env
   rclone sync "$STORAGE_SRC/" "src:${STORAGE_BUCKET}" --transfers 8 --checkers 16
 else
   log "AVISO: storage não restaurado (sem snapshot no repositório ou bucket não configurado)."

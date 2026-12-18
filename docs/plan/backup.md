@@ -33,10 +33,12 @@ do dump/storage e do cenário — ver §6).
 | :--- | :--- |
 | `infra/scripts/backup.sh` | Orquestra: dump + storage + restic + retenção + check + alerta |
 | `infra/scripts/backup-postgres.sh` | Primitive de dump **só da base** (mantido para uso manual) |
+| `infra/scripts/backup-package.sh` | Gera pacote `.tar` portátil (base + storage + manifest) no servidor |
+| `infra/scripts/backup-to-local.sh` | Baixa o pacote para a máquina local via SSH com SHA-256 |
 | `infra/scripts/restore.sh` | Restore guiado **in-place** a partir do restic |
 | `infra/scripts/test-restore.sh` | Teste mensal: restaura o dump num PG efêmero e valida |
 | `infra/scripts/restic-env.example` | Template de `/root/.restic-env` (NUNCA comitar com valores reais) |
-| `infra/scripts/common.sh` | Helpers compartilhados (`compose`, `env_get`, `log`, `die`) |
+| `infra/scripts/common.sh` | Helpers compartilhados (`compose`, `env_get`, `rclone_src_env`, `log`, `die`) |
 
 ---
 
@@ -113,6 +115,24 @@ O que faz, em ordem:
 3. `restic backup` do dump + storage + `.env` + `infra/compose` + `infra/postgres/init`.
 4. `restic forget` (retenção) e `restic check` aos domingos.
 5. Ping de sucesso no healthchecks; falha gera webhook + ping `fail`.
+
+### Backup sob demanda (para a sua máquina)
+
+Roda no **seu computador**, não no servidor:
+
+```bash
+./infra/scripts/backup-to-local.sh prod-1                # base + storage
+./infra/scripts/backup-to-local.sh prod-1 --db-only      # só a base
+./infra/scripts/backup-to-local.sh prod-1 --no-verify    # pula a conferência
+```
+
+- Gera o pacote no nó via `backup-package.sh` (`.tar` com `sora-<ts>.dump`,
+  `storage-snapshot/` e `MANIFEST.txt`).
+- Baixa por `rsync --partial --inplace` (retoma após queda) e confere tamanho +
+  SHA-256 contra o que o nó reportou.
+- O pacote **não** inclui o `.env` (segredos) — para DR completo use o restic.
+- `backup-package.sh` roda como usuário de deploy (sem root); o storage usa as
+  credenciais `STORAGE_*` do `.env` do próprio servidor.
 
 ### Restore in-place (mesmo servidor, voltar no tempo)
 

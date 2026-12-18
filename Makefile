@@ -2,7 +2,7 @@
 # Sora Studio — Makefile de Atalhos (Desenvolvimento, Testes e Infraestrutura)
 # ==============================================================================
 
-.PHONY: help dev down ps logs validate-infra test test-security lint migrate backup backup-db restore test-restore whatsapp-tunnel
+.PHONY: help dev down ps logs validate-infra test test-security lint migrate backup backup-db backup-package restore test-restore whatsapp-tunnel
 
 help: ## Mostra todos os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -48,6 +48,9 @@ backup: ## Executa backup completo (base + storage + configs) com offsite restic
 
 backup-db: ## Executa backup manual apenas do PostgreSQL (validado)
 	./infra/scripts/backup-postgres.sh
+
+backup-package: ## Gera pacote .tar portátil (base + storage) no servidor
+	./infra/scripts/backup-package.sh
 
 restore: ## Restaura base + storage a partir do restic (sudo -i)
 	./infra/scripts/restore.sh

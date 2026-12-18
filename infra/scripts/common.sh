@@ -45,6 +45,22 @@ env_get() {
   printf '%s' "$val"
 }
 
+# Configura o remote rclone "src" a partir das variáveis STORAGE_* do .env.
+# Use com: rclone sync "src:${STORAGE_BUCKET}" <destino>. Valide antes que
+# STORAGE_PROVIDER=s3 e STORAGE_BUCKET não são vazios.
+rclone_src_env() {
+  local key secret endpoint region
+  export RCLONE_CONFIG_SRC_TYPE=s3
+  key="$(env_get STORAGE_ACCESS_KEY_ID)"
+  secret="$(env_get STORAGE_SECRET_ACCESS_KEY)"
+  endpoint="$(env_get STORAGE_ENDPOINT)"
+  region="$(env_get STORAGE_REGION)"
+  [ -n "$key" ] && export RCLONE_CONFIG_SRC_ACCESS_KEY_ID="$key"
+  [ -n "$secret" ] && export RCLONE_CONFIG_SRC_SECRET_ACCESS_KEY="$secret"
+  [ -n "$endpoint" ] && export RCLONE_CONFIG_SRC_ENDPOINT="$endpoint"
+  [ -n "$region" ] && export RCLONE_CONFIG_SRC_REGION="$region"
+}
+
 # Monta os argumentos de compose a partir de COMPOSE_FILES (separado por ':').
 # Padrão: infra/compose/docker-compose.prod.yml
 compose_args() {
