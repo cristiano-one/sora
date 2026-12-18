@@ -8,14 +8,26 @@
 # A API e o Web rodam no host (uvicorn / pnpm dev) com hot-reload e são roteados
 # pelo Traefik via host.docker.internal.
 #
+# Workers em dev:
+#   1) No host (recomendado, mesmo ambiente da API):
+#      cd services/api && uv run python -m app.workers.scheduler
+#      cd services/api && uv run python -m app.workers.queue
+#      (use --once para execução única)
+#   2) Em containers (perfil opcional "workers", usando a imagem da API):
+#      API_IMAGE=sora-api:dev docker compose -f infra/compose/docker-compose.dev.yml \
+#        --profile workers up -d worker scheduler
+#
 # Acesso:
 #   - API:           http://api.sora.localhost:8000
 #   - Painel Web:    http://app.sora.localhost:8000
 #   - Link Público:  http://{clinica}.sora.localhost:8000 ou http://sora.localhost:8000/{clinica}
-#   - Traefik UI:    http://localhost:8080
-#   - PostgreSQL:    127.0.0.1:5432  (owner/migrations: sora | app RLS: sora_app)
-#   - Redis:         127.0.0.1:6379
+#   - Traefik UI:    http://localhost:8081  (TRAEFIK_DASHBOARD_PORT)
+#   - PostgreSQL:    127.0.0.1:5433  (POSTGRES_PORT; owner/migrations: sora | app RLS: sora_app)
+#   - Redis:         127.0.0.1:6380  (REDIS_PORT)
 #   - MinIO S3 API:  http://127.0.0.1:9000 (Console: http://127.0.0.1:9001)
+#
+# As portas do HOST são parametrizáveis para evitar conflito com outras stacks
+# locais. Dentro da rede Docker os serviços seguem nas portas padrão.
 
 name: sora-dev
 
@@ -32,8 +44,8 @@ services:
       - --providers.file.watch=true
       - --entrypoints.web.address=:80
     ports:
-      - "127.0.0.1:8000:80"
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${TRAEFIK_HTTP_PORT:-8000}:80"
+      - "127.0.0.1:${TRAEFIK_DASHBOARD_PORT:-8081}:8080"
     volumes:
       - ../traefik/dynamic-dev.yml:/etc/traefik/dynamic-dev.yml:ro
     extra_hosts:
@@ -60,7 +72,7 @@ services:
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-sora_app_dev_only}
       POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ../postgres/init/01-init-rls-roles.sh:/docker-entrypoint-initdb.d/01-init-rls-roles.sh:ro
@@ -85,7 +97,7 @@ services:
       - -c
       - exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${REDIS_PORT:-6380}:6379"
     volumes:
       - redisdata:/data
     networks:
@@ -119,6 +131,64 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  # ----------------------------------------------------------------------------
+  # Workers opcionais em container (perfil "workers").
+  # Usam a mesma imagem da API (API_IMAGE) apontando para postgres/redis internos.
+  # ----------------------------------------------------------------------------
+  worker:
+    image: ${API_IMAGE:-sora-api:dev}
+    profiles: ["workers"]
+    restart: unless-stopped
+    command: ["python", "-m", "app.workers.queue"]
+    environment:
+      TZ: UTC
+      APP_ENV: ${APP_ENV:-development}
+      DEFAULT_TENANT_TIMEZONE: ${DEFAULT_TENANT_TIMEZONE:-America/Sao_Paulo}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_APP_USER:-sora_app}:${POSTGRES_APP_PASSWORD:-sora_app_dev_only}@postgres:5432/${POSTGRES_DB:-sora}
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-sora}:${POSTGRES_PASSWORD:-sora_dev_only}@postgres:5432/${POSTGRES_DB:-sora}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-sora_dev_only}@redis:6379/0
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-mock}
+      WORKER_QUEUE_NAME: ${WORKER_QUEUE_NAME:-default}
+      QUEUE_POLL_INTERVAL_SECONDS: ${QUEUE_POLL_INTERVAL_SECONDS:-5}
+      QUEUE_BATCH_SIZE: ${QUEUE_BATCH_SIZE:-10}
+      QUEUE_LOCK_TTL_SECONDS: ${QUEUE_LOCK_TTL_SECONDS:-60}
+      QUEUE_MAX_ATTEMPTS: ${QUEUE_MAX_ATTEMPTS:-3}
+      QUEUE_DEDUPE_TTL_SECONDS: ${QUEUE_DEDUPE_TTL_SECONDS:-86400}
+      QUEUE_RUN_ONCE: ${QUEUE_RUN_ONCE:-false}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - dev
+
+  scheduler:
+    image: ${API_IMAGE:-sora-api:dev}
+    profiles: ["workers"]
+    restart: unless-stopped
+    command: ["python", "-m", "app.workers.scheduler"]
+    environment:
+      TZ: UTC
+      APP_ENV: ${APP_ENV:-development}
+      DEFAULT_TENANT_TIMEZONE: ${DEFAULT_TENANT_TIMEZONE:-America/Sao_Paulo}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_APP_USER:-sora_app}:${POSTGRES_APP_PASSWORD:-sora_app_dev_only}@postgres:5432/${POSTGRES_DB:-sora}
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-sora}:${POSTGRES_PASSWORD:-sora_dev_only}@postgres:5432/${POSTGRES_DB:-sora}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-sora_dev_only}@redis:6379/0
+      WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-mock}
+      SCHEDULER_INTERVAL_SECONDS: ${SCHEDULER_INTERVAL_SECONDS:-300}
+      SCHEDULER_RUN_ONCE: ${SCHEDULER_RUN_ONCE:-false}
+      SCHEDULER_RUN_ON_START: ${SCHEDULER_RUN_ON_START:-true}
+      SCHEDULER_LOCK_TTL_SECONDS: ${SCHEDULER_LOCK_TTL_SECONDS:-900}
+      SCHEDULER_JOBS: ${SCHEDULER_JOBS:-birthday_credits,automations}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - dev
 
 networks:
   dev:

@@ -68,6 +68,8 @@ Internet
 - **PostgreSQL e Redis não publicam portas** — acessíveis apenas pela rede interna.
 - **Traefik** é o único serviço exposto (80/443).
 - API em `api.<domínio>` e Web em `app.<domínio>`.
+- `worker` (fila Redis) e `scheduler` (aniversários + automações) ficam apenas
+  na rede `sora_internal` e sobem junto com a stack (sem cron externo).
 - Subdomínio por clínica (`{clinica}.<domínio>`) exige o overlay de TLS wildcard.
 
 > ⚠️ Os nomes de rede (`sora_edge`, `sora_internal`), volumes e portas 80/443 são fixos.
@@ -87,12 +89,41 @@ Sobe Traefik + PostgreSQL 16 (com init do role RLS `sora_app`) + Redis 7 + MinIO
 - API: `http://api.sora.localhost:8000`
 - Painel Web: `http://app.sora.localhost:8000`
 - Link Público (Slug ou Subdomínio): `http://sora.localhost:8000/{clinica}` ou `http://{clinica}.sora.localhost:8000`
-- Dashboard Traefik: `http://localhost:8080`
-- PostgreSQL: `127.0.0.1:5432` (`sora` p/ migrations DDL | `sora_app` com `NOBYPASSRLS` p/ API)
-- Redis: `127.0.0.1:6379`
+- Dashboard Traefik: `http://localhost:8081`
+- PostgreSQL: `127.0.0.1:5433` (`sora` p/ migrations DDL | `sora_app` com `NOBYPASSRLS` p/ API)
+- Redis: `127.0.0.1:6380`
 - MinIO S3 (Prontuários / Pre-signed URLs): `http://127.0.0.1:9000` (Console: `http://127.0.0.1:9001`)
 
 Atalhos disponíveis na raiz via `Makefile`: `make dev`, `make down`, `make logs`, `make validate-infra`, `make test`, `make test-security`, `make migrate`.
+
+### Workers em desenvolvimento
+
+Em dev a API roda no host, então o caminho mais simples é rodar os workers no
+host contra o PostgreSQL/Redis do compose:
+
+```bash
+cd services/api
+uv run python -m app.workers.scheduler          # loop periódico (padrão 300s)
+uv run python -m app.workers.scheduler --once   # execução única
+uv run python -m app.workers.queue              # worker da fila Redis
+uv run python -m app.workers.queue --once       # processa um lote e encerra
+```
+
+Opcionalmente, o compose de dev define `worker` e `scheduler` no perfil
+`workers`, usando a imagem da API (`API_IMAGE`, padrão `sora-api:dev`) e os
+endereços internos `postgres:5432` / `redis:6379`:
+
+```bash
+API_IMAGE=sora-api:dev docker compose \
+  -f infra/compose/docker-compose.dev.yml --profile workers up -d worker scheduler
+```
+
+O scheduler é idempotente, usa lock Redis com TTL e encerra graciosamente em
+`SIGINT`/`SIGTERM`. A fila usa chaves `tenant:{tenant_id}:queue:{nome}`,
+aplica RLS por tenant, retenta falhas e mantém dead-letter por tenant.
+
+> Em produção, `worker` e `scheduler` não têm `profiles`: sobem junto com a
+> stack no Portainer. O `deploy.sh` inclui ambos automaticamente ao subir a API.
 
 ---
 
@@ -330,6 +361,10 @@ O script:
 5. Aguarda **healthcheck** (até 4 min); em falha, imprime logs e sai com erro.
 6. Remove imagens antigas (> 7 dias).
 
+> Ao subir `api`, o script adiciona automaticamente `worker` e `scheduler`
+> quando definidos no compose, garantindo aniversários/automações e fila
+> ativos sem cron externo.
+
 Com overlay de TLS wildcard:
 
 ```bash
@@ -394,6 +429,8 @@ docker compose --env-file .env -f infra/compose/docker-compose.prod.yml config -
 | Wildcard TLS falhando | Overlay aplicado? `CF_DNS_API_TOKEN` válido? |
 | Portainer não puxa imagem | Registry `ghcr.io` configurado? Pacote privado exige PAT. |
 | Banco não sobe | Permissões do volume `sora_pgdata` e senha nas variáveis da stack. |
+| Aniversários/automações não rodam | `scheduler` está `running`? Logs do `scheduler` e `SCHEDULER_JOBS`/`SCHEDULER_INTERVAL_SECONDS`. |
+| Jobs acumulando na fila | `worker` está `running` e conectado ao Redis? Logs do `worker` e chaves `tenant:*:queue:*`. |
 
 ---
 

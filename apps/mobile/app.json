@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "Sora Studio",
+    "slug": "sora-studio",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "sora",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.sora.studio"
+    },
+    "android": {
+      "package": "app.sora.studio"
+    },
+    "plugins": [
+      "expo-system-ui",
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Permita usar o Face ID para desbloquear sua sessão na Sora Studio."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permita acessar suas fotos para anexar ao prontuário.",
+          "cameraPermission": "Permita usar a câmera para fotografar o prontuário."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Permita o microfone para ditar comandos e conversar por voz com a SORA IA."
+        }
+      ]
+    ]
+  }
+}
