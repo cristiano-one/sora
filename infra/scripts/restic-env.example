@@ -1,0 +1,24 @@
+# ==============================================================================
+# Sora — Exemplo de /root/.restic-env (NUNCA comitar com valores reais)
+# ==============================================================================
+# Copie para /root/.restic-env, preencha e proteja:
+#
+#   sudo install -m 600 infra/scripts/restic-env.example /root/.restic-env
+#   sudo nano /root/.restic-env
+#
+# Repositório restic em S3-compatible (Cloudflare R2, Linode, Backblaze B2,
+# AWS S3 ou MinIO). Formato: s3:https://<endpoint>/<bucket>/<caminho>
+#   - AWS S3 (sem endpoint):  s3:s3.amazonaws.com/<bucket>/<caminho>
+#   - Cloudflare R2:          s3:https://<accountid>.r2.cloudflarestorage.com/<bucket>/<caminho>
+#   - Linode Objects:         s3:https://br-gru-1.linodeobjects.com/<bucket>/<caminho>
+#
+# RESTIC_PASSWORD é EXCLUSIVA deste repositório de backup: sem ela, nada é
+# restaurado. Não reutilize senhas do .env da aplicação.
+# ==============================================================================
+
+export RESTIC_REPOSITORY="s3:https://CHANGE_ME/bucket/sora-backups"
+export RESTIC_PASSWORD="CHANGE_ME"
+
+# Credenciais de gravação no bucket de backup (mesmo provider do RESTIC_REPOSITORY)
+export AWS_ACCESS_KEY_ID="CHANGE_ME"
+export AWS_SECRET_ACCESS_KEY="CHANGE_ME"
