@@ -17,12 +17,15 @@ import {
   type Client,
   type Me,
 } from "../api";
+import { useI18n } from "../I18nProvider";
+import { interpolate } from "../i18n";
 import { supportsMedicalRecords } from "../profiles";
 import { ClientRecordScreen } from "./ClientRecordScreen";
-import { colors } from "../theme";
-import { ui } from "../ui";
+import { useTheme } from "../ThemeProvider";
 
 export function ClientsScreen() {
+  const { colors, ui } = useTheme();
+  const { t } = useI18n();
   const [clients, setClients] = useState<Client[]>([]);
   const [me, setMe] = useState<Me | null>(null);
   const [search, setSearch] = useState("");
@@ -44,13 +47,15 @@ export function ClientsScreen() {
       setError(null);
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao carregar clientes.",
+        err instanceof ApiError
+          ? err.message
+          : t("clients.loadError", "Falha ao carregar clientes."),
       );
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     // Fetch inicial; o loading já nasce verdadeiro.
@@ -83,7 +88,9 @@ export function ClientsScreen() {
       );
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Falha ao registrar score.",
+        err instanceof ApiError
+          ? err.message
+          : t("clients.scoreError", "Falha ao registrar score."),
       );
     } finally {
       setActionId(null);
@@ -112,9 +119,12 @@ export function ClientsScreen() {
           <View>
             <View style={ui.header}>
               <View style={{ flex: 1 }}>
-                <Text style={ui.title}>Clientes</Text>
+                <Text style={ui.title}>{t("clients.title", "Clientes")}</Text>
                 <Text style={ui.subtitle}>
-                  Avaliação pós-atendimento e score confidencial.
+                  {t(
+                    "clients.subtitle",
+                    "Avaliação pós-atendimento e score confidencial.",
+                  )}
                 </Text>
               </View>
             </View>
@@ -122,18 +132,23 @@ export function ClientsScreen() {
               style={ui.input}
               value={search}
               onChangeText={setSearch}
-              placeholder="Buscar por nome ou telefone"
-              placeholderTextColor="#94a3b8"
+              placeholder={t(
+                "clients.searchPlaceholder",
+                "Buscar por nome ou telefone",
+              )}
+              placeholderTextColor={colors.placeholder}
             />
             {error ? <Text style={ui.error}>{error}</Text> : null}
             {loading ? (
-              <ActivityIndicator style={{ marginVertical: 24 }} color={colors.primary} />
+              <ActivityIndicator style={{ marginVertical: 24 }} color={colors.primaryText} />
             ) : null}
           </View>
         }
         ListEmptyComponent={
           loading ? undefined : (
-            <Text style={ui.empty}>Nenhum cliente encontrado.</Text>
+            <Text style={ui.empty}>
+              {t("clients.empty", "Nenhum cliente encontrado.")}
+            </Text>
           )
         }
         renderItem={({ item }) => {
@@ -171,17 +186,19 @@ export function ClientsScreen() {
                   >
                     <Text
                       style={{
-                        color: colors.primary,
+                        color: colors.primaryText,
                         fontSize: 12,
                         fontWeight: "700",
                       }}
                     >
-                      Score {item.score}
+                      {interpolate(t("clients.score", "Score {score}"), {
+                        score: item.score,
+                      })}
                     </Text>
                   </View>
                   {item.is_blocked ? (
                     <Text style={{ color: colors.danger, fontSize: 11, fontWeight: "700" }}>
-                      Bloqueado
+                      {t("clients.blocked", "Bloqueado")}
                     </Text>
                   ) : null}
                 </View>
@@ -201,28 +218,28 @@ export function ClientsScreen() {
                     style={[ui.buttonGhost, { borderColor: colors.primary }]}
                   >
                     <Text
-                      style={[ui.buttonGhostText, { color: colors.primary }]}
+                      style={[ui.buttonGhostText, { color: colors.primaryText }]}
                     >
-                      Prontuário
+                      {t("record.open", "Prontuário")}
                     </Text>
                   </Pressable>
                 ) : null}
                 <Pressable
                   disabled={busy}
                   onPress={() => handleScore(item, "POSITIVE")}
-                  style={[ui.buttonGhost, { borderColor: "#a7f3d0" }]}
+                  style={[ui.buttonGhost, { borderColor: colors.successBorderSoft }]}
                 >
                   <Text style={[ui.buttonGhostText, { color: colors.success }]}>
-                    +5 positivo
+                    {t("clients.positive", "+5 positivo")}
                   </Text>
                 </Pressable>
                 <Pressable
                   disabled={busy}
                   onPress={() => handleScore(item, "NEGATIVE")}
-                  style={[ui.buttonGhost, { borderColor: "#fecaca" }]}
+                  style={[ui.buttonGhost, { borderColor: colors.dangerBorder }]}
                 >
                   <Text style={[ui.buttonGhostText, { color: colors.danger }]}>
-                    −10 negativo
+                    {t("clients.negative", "−10 negativo")}
                   </Text>
                 </Pressable>
               </View>

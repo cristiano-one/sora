@@ -17,9 +17,11 @@ import {
   type Me,
 } from "../api";
 import { formatDateLabel, formatPrice, formatTime, todayInTenant } from "../format";
+import { useI18n } from "../I18nProvider";
+import { interpolate } from "../i18n";
 import { supportsMedicalRecords } from "../profiles";
-import { colors, ROLE_LABEL, statusTone } from "../theme";
-import { ui } from "../ui";
+import { roleLabel, statusLabel, statusTone } from "../theme";
+import { useTheme } from "../ThemeProvider";
 
 export function HomeScreen({
   me,
@@ -32,6 +34,8 @@ export function HomeScreen({
   onOpenClients: () => void;
   onOpenProfile: () => void;
 }) {
+  const { colors, ui } = useTheme();
+  const { t, locale } = useI18n();
   const today = todayInTenant();
   const monthStart = `${today.slice(0, 7)}-01`;
   const [appointments, setAppointments] = useState<Appointment[]>([]);
@@ -56,14 +60,16 @@ export function HomeScreen({
         setError(null);
       } catch (err) {
         setError(
-          err instanceof ApiError ? err.message : "Falha ao carregar resumo.",
+          err instanceof ApiError
+            ? err.message
+            : t("home.loadError", "Falha ao carregar resumo."),
         );
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [monthStart, today],
+    [monthStart, t, today],
   );
 
   useEffect(() => {
@@ -91,18 +97,25 @@ export function HomeScreen({
         <RefreshControl
           refreshing={refreshing}
           onRefresh={() => load(true)}
-          tintColor={colors.primary}
+          tintColor={colors.primaryText}
         />
       }
     >
       <View style={ui.header}>
         <View style={{ flex: 1 }}>
-          <Text style={{ color: colors.primary, fontSize: 11, fontWeight: "700" }}>
-            {ROLE_LABEL[me.role] ?? me.role} · {formatDateLabel(today)}
+          <Text style={{ color: colors.primaryText, fontSize: 11, fontWeight: "700" }}>
+            {roleLabel(me.role, locale)} · {formatDateLabel(today)}
           </Text>
-          <Text style={ui.title}>Olá, {me.full_name.split(" ")[0]}</Text>
+          <Text style={ui.title}>
+            {interpolate(t("home.greeting", "Olá, {name}"), {
+              name: me.full_name.split(" ")[0],
+            })}
+          </Text>
           <Text style={ui.subtitle}>
-            Seu resumo de hoje e os próximos atendimentos.
+            {t(
+              "home.subtitle",
+              "Seu resumo de hoje e os próximos atendimentos.",
+            )}
           </Text>
         </View>
         <View
@@ -115,7 +128,7 @@ export function HomeScreen({
             justifyContent: "center",
           }}
         >
-          <Text style={{ color: colors.primary, fontSize: 16, fontWeight: "800" }}>
+          <Text style={{ color: colors.primaryText, fontSize: 16, fontWeight: "800" }}>
             {me.full_name
               .split(" ")
               .slice(0, 2)
@@ -129,36 +142,47 @@ export function HomeScreen({
       {error ? <Text style={ui.error}>{error}</Text> : null}
 
       {loading ? (
-        <ActivityIndicator color={colors.primary} />
+        <ActivityIndicator color={colors.primaryText} />
       ) : (
         <>
           <View style={{ flexDirection: "row", gap: 8, marginBottom: 14 }}>
             <View style={[ui.card, { flex: 1, marginBottom: 0 }]}>
-              <Text style={{ color: colors.muted, fontSize: 9 }}>HOJE</Text>
+              <Text style={{ color: colors.muted, fontSize: 9 }}>
+                {t("home.todayLabel", "HOJE")}
+              </Text>
               <Text style={{ color: colors.text, fontSize: 24, fontWeight: "800" }}>
                 {appointments.length}
               </Text>
               <Text style={{ color: colors.muted, fontSize: 9 }}>
-                {completed} concluído(s)
+                {interpolate(
+                  t("home.completedCount", "{count} concluído(s)"),
+                  { count: completed },
+                )}
               </Text>
             </View>
             <View style={[ui.card, { flex: 1, marginBottom: 0 }]}>
-              <Text style={{ color: colors.muted, fontSize: 9 }}>CHEGARAM</Text>
+              <Text style={{ color: colors.muted, fontSize: 9 }}>
+                {t("home.arrivedLabel", "CHEGARAM")}
+              </Text>
               <Text style={{ color: colors.text, fontSize: 24, fontWeight: "800" }}>
                 {checkedIn}
               </Text>
               <Text style={{ color: colors.muted, fontSize: 9 }}>
-                check-in digital
+                {t("home.checkInDigital", "check-in digital")}
               </Text>
             </View>
             <View style={[ui.card, { flex: 1, marginBottom: 0 }]}>
-              <Text style={{ color: colors.muted, fontSize: 9 }}>COMISSÃO</Text>
+              <Text style={{ color: colors.muted, fontSize: 9 }}>
+                {t("home.commissionLabel", "COMISSÃO")}
+              </Text>
               <Text
                 style={{ color: colors.success, fontSize: 17, fontWeight: "800" }}
               >
                 {formatPrice(commission)}
               </Text>
-              <Text style={{ color: colors.muted, fontSize: 9 }}>no mês</Text>
+              <Text style={{ color: colors.muted, fontSize: 9 }}>
+                {t("home.monthSuffix", "no mês")}
+              </Text>
             </View>
           </View>
 
@@ -167,31 +191,41 @@ export function HomeScreen({
               onPress={onOpenAgenda}
               style={[ui.button, { flex: 1 }]}
             >
-              <Text style={ui.buttonText}>Abrir agenda</Text>
+              <Text style={ui.buttonText}>
+                {t("home.openAgenda", "Abrir agenda")}
+              </Text>
             </Pressable>
             <Pressable
               onPress={onOpenClients}
               style={[ui.buttonGhost, { flex: 1 }]}
             >
-              <Text style={ui.buttonGhostText}>Clientes</Text>
+              <Text style={ui.buttonGhostText}>
+                {t("home.clients", "Clientes")}
+              </Text>
             </Pressable>
             <Pressable
               onPress={onOpenProfile}
               style={[ui.buttonGhost, { flex: 1 }]}
             >
-              <Text style={ui.buttonGhostText}>Perfil</Text>
+              <Text style={ui.buttonGhostText}>
+                {t("home.profile", "Perfil")}
+              </Text>
             </Pressable>
           </View>
 
-          <Text style={ui.sectionTitle}>Próximos atendimentos</Text>
+          <Text style={ui.sectionTitle}>
+            {t("home.upcomingTitle", "Próximos atendimentos")}
+          </Text>
           {next.length === 0 ? (
             <Text style={ui.empty}>
-              Nenhum atendimento restante hoje. Aproveite para revisar sua
-              comissão ou cadastrar clientes.
+              {t(
+                "home.upcomingEmpty",
+                "Nenhum atendimento restante hoje. Aproveite para revisar sua comissão ou cadastrar clientes.",
+              )}
             </Text>
           ) : (
             next.map((appointment) => {
-              const tone = statusTone(appointment.status);
+              const tone = statusTone(appointment.status, colors);
               return (
                 <View
                   key={appointment.id}
@@ -209,7 +243,7 @@ export function HomeScreen({
                   >
                     <Text
                       style={{
-                        color: colors.primary,
+                        color: colors.primaryText,
                         fontSize: 12,
                         fontWeight: "800",
                       }}
@@ -249,12 +283,12 @@ export function HomeScreen({
                           fontWeight: "700",
                         }}
                       >
-                        {appointment.status}
+                        {statusLabel(appointment.status, locale)}
                       </Text>
                       {appointment.checked_in_at ? (
                         <Text
                           style={{
-                            backgroundColor: "#d1fae5",
+                            backgroundColor: colors.successStrong,
                             color: colors.success,
                             borderRadius: 999,
                             paddingHorizontal: 7,
@@ -263,7 +297,7 @@ export function HomeScreen({
                             fontWeight: "700",
                           }}
                         >
-                          Chegou
+                          {t("home.arrived", "Chegou")}
                         </Text>
                       ) : null}
                     </View>
@@ -275,12 +309,21 @@ export function HomeScreen({
 
           <View style={[ui.card, { marginTop: 10 }]}>
             <Text style={{ color: colors.text, fontSize: 13, fontWeight: "700" }}>
-              {clientsCount} cliente(s) na base
+              {interpolate(
+                t("home.clientsCount", "{count} cliente(s) na base"),
+                { count: clientsCount },
+              )}
             </Text>
             <Text style={{ color: colors.muted, fontSize: 11, marginTop: 3 }}>
               {supportsMedicalRecords(me.business_profile)
-                ? "Seu perfil usa prontuário e ficha clínica."
-                : "Seu perfil usa ficha comercial, sem prontuário clínico."}
+                ? t(
+                    "home.medicalProfileNote",
+                    "Seu perfil usa prontuário e ficha clínica.",
+                  )
+                : t(
+                    "home.commercialProfileNote",
+                    "Seu perfil usa ficha comercial, sem prontuário clínico.",
+                  )}
             </Text>
           </View>
         </>

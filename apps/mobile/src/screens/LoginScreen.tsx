@@ -11,14 +11,16 @@ import {
 } from "react-native";
 
 import { ApiError, getMe, login } from "../api";
-import { colors } from "../theme";
-import { ui } from "../ui";
+import { useI18n } from "../I18nProvider";
+import { useTheme } from "../ThemeProvider";
 
 export function LoginScreen({
   onLogged,
 }: {
   onLogged: (me: Awaited<ReturnType<typeof getMe>>) => void;
 }) {
+  const { colors, ui } = useTheme();
+  const { t } = useI18n();
   const [tenantSlug, setTenantSlug] = useState("demo");
   const [email, setEmail] = useState("demo@example.com");
   const [password, setPassword] = useState("demo12345");
@@ -34,9 +36,7 @@ export function LoginScreen({
       onLogged(me);
     } catch (err) {
       setError(
-        err instanceof ApiError
-          ? err.message
-          : "Não foi possível entrar. Verifique a conexão com a API.",
+        err instanceof ApiError ? err.message : t("login.error"),
       );
     } finally {
       setBusy(false);
@@ -61,24 +61,24 @@ export function LoginScreen({
               marginBottom: 14,
             }}
           >
-            <Text style={{ color: "white", fontSize: 24, fontWeight: "700" }}>S</Text>
+            <Text style={{ color: colors.onPrimary, fontSize: 24, fontWeight: "700" }}>S</Text>
           </View>
           <Text style={ui.title}>Sora Studio</Text>
-          <Text style={ui.subtitle}>Seu estúdio na palma da mão.</Text>
+          <Text style={ui.subtitle}>{t("login.tagline")}</Text>
         </View>
 
         <View style={ui.card}>
-          <Text style={ui.label}>Clínica (slug)</Text>
+          <Text style={ui.label}>{t("login.clinic")}</Text>
           <TextInput
             autoCapitalize="none"
             autoCorrect={false}
             style={ui.input}
             value={tenantSlug}
             onChangeText={setTenantSlug}
-            placeholder="demo"
-            placeholderTextColor="#94a3b8"
+            placeholder={t("login.clinicPlaceholder", "demo")}
+            placeholderTextColor={colors.placeholder}
           />
-          <Text style={ui.label}>E-mail</Text>
+          <Text style={ui.label}>{t("login.email")}</Text>
           <TextInput
             autoCapitalize="none"
             autoCorrect={false}
@@ -86,17 +86,17 @@ export function LoginScreen({
             style={ui.input}
             value={email}
             onChangeText={setEmail}
-            placeholder="voce@clinica.com"
-            placeholderTextColor="#94a3b8"
+            placeholder={t("login.emailPlaceholder")}
+            placeholderTextColor={colors.placeholder}
           />
-          <Text style={ui.label}>Senha</Text>
+          <Text style={ui.label}>{t("login.password")}</Text>
           <TextInput
             secureTextEntry
             style={ui.input}
             value={password}
             onChangeText={setPassword}
-            placeholder="Sua senha"
-            placeholderTextColor="#94a3b8"
+            placeholder={t("login.passwordPlaceholder")}
+            placeholderTextColor={colors.placeholder}
           />
           <Pressable
             accessibilityRole="button"
@@ -107,14 +107,14 @@ export function LoginScreen({
             {busy ? (
               <ActivityIndicator color="white" />
             ) : (
-              <Text style={ui.buttonText}>Entrar</Text>
+              <Text style={ui.buttonText}>{t("login.submit")}</Text>
             )}
           </Pressable>
           {error ? <Text style={ui.error}>{error}</Text> : null}
         </View>
 
         <Text style={[ui.subtitle, { textAlign: "center", marginTop: 14 }]}>
-          Acesso seguro com JWT + refresh token no dispositivo.
+          {t("login.securityNote")}
         </Text>
       </ScrollView>
     </KeyboardAvoidingView>

@@ -38,6 +38,8 @@ export type Me = {
   can_manage_ai_inbox: boolean;
 };
 
+export type EmploymentType = "EMPLOYEE" | "PARTNER" | "MEI";
+
 export type Appointment = {
   id: string;
   tenant_id: string;
@@ -89,6 +91,7 @@ export type UserSummary = {
   is_active: boolean;
   commission_percentage: string | null;
   commission_base: string;
+  employment_type?: EmploymentType;
   can_manage_ai_inbox: boolean;
 };
 
@@ -112,6 +115,189 @@ export type ScoreEventResult = {
   score_after: number;
 };
 
+export type Service = {
+  id: string;
+  name: string;
+  description: string | null;
+  duration_minutes: number;
+  price: string;
+  cost: string;
+  is_active: boolean;
+};
+
+export type InventoryItem = {
+  id: string;
+  name: string;
+  sku: string | null;
+  kind: "PRODUCT" | "SUPPLY";
+  unit: string;
+  unit_cost: string;
+  sale_price: string;
+  is_active: boolean;
+  low_stock: boolean;
+};
+
+export type ClientCredit = {
+  id: string;
+  amount: string;
+  used_amount: string;
+  remaining_amount: string;
+  reason: string;
+  reference: string;
+  expires_at: string;
+  is_available: boolean;
+};
+
+export type SaleItemCategory = "SERVICE" | "PACKAGE" | "PRODUCT" | "OTHER";
+export type SaleStatus = "OPEN" | "PAID" | "CANCELLED";
+export type SalePaymentMethod =
+  | "PIX"
+  | "CASH"
+  | "CARD"
+  | "BOLETO"
+  | "TRANSFER"
+  | "OTHER";
+
+export type SaleOrderItem = {
+  id: string;
+  service_id: string | null;
+  inventory_item_id: string | null;
+  category: SaleItemCategory;
+  description: string;
+  quantity: number;
+  unit_price: string;
+  cost: string;
+  total: string;
+};
+
+export type Sale = {
+  id: string;
+  client_id: string;
+  client_name: string;
+  appointment_id: string | null;
+  collaborator_id: string | null;
+  collaborator_name: string | null;
+  status: SaleStatus;
+  subtotal: string;
+  discount: string;
+  credit_amount: string;
+  total: string;
+  payment_method: SalePaymentMethod | null;
+  account_id: string | null;
+  financial_entry_id: string | null;
+  notes: string | null;
+  created_at: string;
+  closed_at: string | null;
+  items: SaleOrderItem[];
+};
+
+export type SaleAccount = {
+  id: string;
+  name: string;
+  type: "CASH" | "BANK";
+};
+
+export type FinancialAccount = {
+  id: string;
+  name: string;
+  type: "CASH" | "BANK";
+  initial_balance: string;
+  is_active: boolean;
+};
+
+export type FinancialAccountOption = {
+  id: string;
+  name: string;
+  type: "CASH" | "BANK";
+  is_active: boolean;
+};
+
+export type AccountBalance = {
+  account_id: string;
+  name: string;
+  type: "CASH" | "BANK";
+  initial_balance: string;
+  balance: string;
+};
+
+export type FinancialEntryType = "INCOME" | "EXPENSE";
+export type FinancialEntryStatus = "PENDING" | "PAID";
+export type FinancialCategory =
+  | "SERVICE"
+  | "PACKAGE"
+  | "SUBSCRIPTION"
+  | "PRODUCT"
+  | "OTHER_INCOME"
+  | "TAX"
+  | "CARD_FEE"
+  | "SUPPLIES"
+  | "COMMISSION"
+  | "RENT"
+  | "UTILITY"
+  | "MARKETING"
+  | "PAYROLL"
+  | "PARTNER_PAYOUT"
+  | "OTHER_EXPENSE";
+
+export type FinancialEntry = {
+  id: string;
+  account_id: string;
+  type: FinancialEntryType;
+  category: FinancialCategory;
+  description: string;
+  amount: string;
+  competence_date: string;
+  cash_date: string | null;
+  status: FinancialEntryStatus;
+  appointment_id: string | null;
+};
+
+export type CashFlow = {
+  from_date: string;
+  to_date: string;
+  opening_balance: string;
+  inflows: string;
+  outflows: string;
+  closing_balance: string;
+};
+
+export type AutomationTrigger =
+  | "BOOKING_CONFIRMATION"
+  | "REMINDER_24H"
+  | "REMINDER_2H"
+  | "CHECKIN_REMINDER"
+  | "POST_SERVICE"
+  | "WINBACK_60D"
+  | "BIRTHDAY";
+
+export type AutomationRule = {
+  id: string;
+  trigger: AutomationTrigger;
+  name: string;
+  template: string;
+  delay_minutes: number;
+  is_active: boolean;
+};
+
+export type AutomationRun = {
+  id: string;
+  rule_id: string;
+  client_id: string;
+  appointment_id: string | null;
+  status: "PENDING" | "SENT" | "SKIPPED" | "FAILED";
+  scheduled_for: string;
+  sent_at: string | null;
+  error: string | null;
+  created_at: string;
+};
+
+export type AutomationRunSummary = {
+  processed: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+};
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -126,7 +312,14 @@ async function toApiError(response: Response): Promise<ApiError> {
   let message = `HTTP ${response.status}`;
   try {
     const body = (await response.json()) as { detail?: unknown };
-    if (typeof body.detail === "string") message = body.detail;
+    if (typeof body.detail === "string") {
+      message = body.detail;
+    } else if (Array.isArray(body.detail) && body.detail.length > 0) {
+      message =
+        response.status === 422
+          ? "Confira os dados informados."
+          : `HTTP ${response.status}`;
+    }
   } catch {
     // Resposta sem JSON: mantém a mensagem padrão.
   }
@@ -279,16 +472,26 @@ export async function getAppointments(date: string): Promise<Appointment[]> {
   );
 }
 
+export async function checkInAppointment(id: string): Promise<Appointment> {
+  return authenticatedRequest<Appointment>(`/api/v1/appointments/${id}/checkin`, {
+    method: "POST",
+  });
+}
+
+export type CommissionItem = {
+  collaborator_id: string;
+  collaborator_name: string;
+  employment_type?: EmploymentType;
+  completed_appointments: number;
+  completed_sales: number;
+  gross_revenue: string;
+  commission_amount: string;
+};
+
 export type CommissionSummary = {
   from_date: string;
   to_date: string;
-  items: {
-    collaborator_id: string;
-    collaborator_name: string;
-    completed_appointments: number;
-    gross_revenue: string;
-    commission_amount: string;
-  }[];
+  items: CommissionItem[];
   total: string;
 };
 
@@ -416,6 +619,225 @@ export async function getTenantSettings(): Promise<TenantSettings> {
   return authenticatedRequest<TenantSettings>("/api/v1/tenants/settings");
 }
 
+export async function getTenantAppearance(): Promise<{
+  theme_primary_color: string;
+  locale: "pt-BR" | "en-US" | "es-ES";
+}> {
+  return authenticatedRequest<{
+    theme_primary_color: string;
+    locale: "pt-BR" | "en-US" | "es-ES";
+  }>("/api/v1/tenants/appearance");
+}
+
+export async function getServices(): Promise<Service[]> {
+  return authenticatedRequest<Service[]>("/api/v1/services");
+}
+
+export async function getInventory(): Promise<InventoryItem[]> {
+  return authenticatedRequest<InventoryItem[]>("/api/v1/inventory");
+}
+
+export async function getClientCredits(clientId: string): Promise<ClientCredit[]> {
+  return authenticatedRequest<ClientCredit[]>(
+    `/api/v1/clients/${clientId}/credits`,
+  );
+}
+
+export async function getSaleAccounts(): Promise<SaleAccount[]> {
+  return authenticatedRequest<SaleAccount[]>("/api/v1/sales/accounts");
+}
+
+export async function createSaleFromAppointment(
+  appointmentId: string,
+): Promise<Sale> {
+  return authenticatedRequest<Sale>(
+    `/api/v1/sales/from-appointment/${appointmentId}`,
+    { method: "POST" },
+  );
+}
+
+export async function getSale(saleId: string): Promise<Sale> {
+  return authenticatedRequest<Sale>(`/api/v1/sales/${saleId}`);
+}
+
+export async function listSales(
+  fromDate: string,
+  toDate: string,
+  status?: SaleStatus,
+): Promise<Sale[]> {
+  const params = new URLSearchParams({
+    from_date: fromDate,
+    to_date: toDate,
+  });
+  if (status) params.set("status", status);
+  return authenticatedRequest<Sale[]>(`/api/v1/sales?${params.toString()}`);
+}
+
+export async function addSaleItem(
+  saleId: string,
+  input: {
+    service_id?: string | null;
+    inventory_item_id?: string | null;
+    category?: SaleItemCategory;
+    description?: string | null;
+    quantity?: number;
+    unit_price?: string | null;
+    cost?: string | null;
+  },
+): Promise<Sale> {
+  return authenticatedRequest<Sale>(`/api/v1/sales/${saleId}/items`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function removeSaleItem(
+  saleId: string,
+  itemId: string,
+): Promise<Sale> {
+  return authenticatedRequest<Sale>(
+    `/api/v1/sales/${saleId}/items/${itemId}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function updateSale(
+  saleId: string,
+  changes: { discount?: string; notes?: string | null },
+): Promise<Sale> {
+  return authenticatedRequest<Sale>(`/api/v1/sales/${saleId}`, {
+    method: "PATCH",
+    body: JSON.stringify(changes),
+  });
+}
+
+export async function applySaleCredit(
+  saleId: string,
+  input: { credit_id: string; amount: string },
+): Promise<Sale> {
+  return authenticatedRequest<Sale>(`/api/v1/sales/${saleId}/credits`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function closeSale(
+  saleId: string,
+  input: {
+    payment_method: SalePaymentMethod;
+    account_id: string;
+    notes?: string | null;
+  },
+): Promise<Sale> {
+  return authenticatedRequest<Sale>(`/api/v1/sales/${saleId}/close`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function cancelSale(saleId: string): Promise<Sale> {
+  return authenticatedRequest<Sale>(`/api/v1/sales/${saleId}/cancel`, {
+    method: "POST",
+  });
+}
+
+export async function getFinancialAccounts(): Promise<FinancialAccount[]> {
+  return authenticatedRequest<FinancialAccount[]>("/api/v1/finance/accounts");
+}
+
+export async function getFinancialAccountOptions(): Promise<
+  FinancialAccountOption[]
+> {
+  return authenticatedRequest<FinancialAccountOption[]>(
+    "/api/v1/finance/accounts/options",
+  );
+}
+
+export async function getAccountBalances(): Promise<AccountBalance[]> {
+  return authenticatedRequest<AccountBalance[]>(
+    "/api/v1/finance/accounts/balances",
+  );
+}
+
+export async function getFinancialEntries(
+  fromDate: string,
+  toDate: string,
+): Promise<FinancialEntry[]> {
+  const params = new URLSearchParams({
+    from_date: fromDate,
+    to_date: toDate,
+  });
+  return authenticatedRequest<FinancialEntry[]>(
+    `/api/v1/finance/entries?${params.toString()}`,
+  );
+}
+
+export async function createFinancialEntry(input: {
+  account_id: string;
+  type: FinancialEntryType;
+  category: FinancialCategory;
+  description: string;
+  amount: string;
+  competence_date: string;
+  cash_date: string | null;
+  status: FinancialEntryStatus;
+}): Promise<FinancialEntry> {
+  return authenticatedRequest<FinancialEntry>("/api/v1/finance/entries", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getCashFlow(
+  fromDate: string,
+  toDate: string,
+): Promise<CashFlow> {
+  const params = new URLSearchParams({
+    from_date: fromDate,
+    to_date: toDate,
+  });
+  return authenticatedRequest<CashFlow>(
+    `/api/v1/finance/cash-flow?${params.toString()}`,
+  );
+}
+
+export async function getCommissions(
+  fromDate: string,
+  toDate: string,
+): Promise<CommissionSummary> {
+  const params = new URLSearchParams({
+    from_date: fromDate,
+    to_date: toDate,
+  });
+  return authenticatedRequest<CommissionSummary>(
+    `/api/v1/finance/commissions?${params.toString()}`,
+  );
+}
+
+export async function getAutomationRules(): Promise<AutomationRule[]> {
+  return authenticatedRequest<AutomationRule[]>("/api/v1/automations/rules");
+}
+
+export async function updateAutomationRule(
+  ruleId: string,
+  changes: { name?: string; template?: string; is_active?: boolean },
+): Promise<AutomationRule> {
+  return authenticatedRequest<AutomationRule>(
+    `/api/v1/automations/rules/${ruleId}`,
+    { method: "PATCH", body: JSON.stringify(changes) },
+  );
+}
+
+export async function getAutomationRuns(): Promise<AutomationRun[]> {
+  return authenticatedRequest<AutomationRun[]>("/api/v1/automations/runs");
+}
+
+export async function runAutomations(): Promise<AutomationRunSummary> {
+  return authenticatedRequest<AutomationRunSummary>("/api/v1/automations/run", {
+    method: "POST",
+  });
+}
+
 export type AiConversationStatus = "OPEN" | "HUMAN" | "CLOSED";
 
 export type AiConversation = {
@@ -534,7 +956,7 @@ export async function closeAiConversation(
 
 export type AiDraft = {
   id: string;
-  kind: "schedule" | "reschedule" | "cancel";
+  kind: "schedule" | "reschedule" | "cancel" | "expense";
   summary: string;
 };
 
@@ -546,12 +968,20 @@ export type AiCommandResult = {
 
 export type AiCommandConfirmation = {
   message: string;
+  kind?: "appointment" | "expense" | string;
   appointment_id: string;
   status: string;
   starts_at: string;
   service_name: string;
   client_name: string;
   collaborator_name: string;
+  expense_id?: string | null;
+  expense_amount?: string | number | null;
+  expense_category?: string | null;
+  expense_description?: string | null;
+  expense_competence_date?: string | null;
+  expense_cash_date?: string | null;
+  expense_status?: string | null;
 };
 
 export async function sendAiCommand(

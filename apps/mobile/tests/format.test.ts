@@ -8,6 +8,7 @@ import {
   shiftDate,
   todayInTenant,
 } from "../src/format";
+import { setActiveLocale } from "../src/i18n";
 import { statusTone } from "../src/theme";
 
 describe("mobile format helpers", () => {
@@ -24,6 +25,19 @@ describe("mobile format helpers", () => {
     expect(formatTime("2027-01-11T13:00:00Z")).toBe("10:00");
     expect(formatIsoDate("2027-01-11T13:00:00Z")).toBe("11/01/2027");
     expect(formatDateLabel("2027-01-11")).toContain("11");
+  });
+
+  it("formata datas conforme o locale ativo e volta ao pt-BR padrão", () => {
+    try {
+      setActiveLocale("en-US");
+      expect(formatTime("2027-01-11T13:00:00Z")).toBe("10:00 AM");
+      expect(formatIsoDate("2027-01-11T13:00:00Z")).toBe("01/11/2027");
+      setActiveLocale("es-ES");
+      expect(formatIsoDate("2027-01-11T13:00:00Z")).toBe("11/01/2027");
+    } finally {
+      setActiveLocale("pt-BR");
+    }
+    expect(formatIsoDate("2027-01-11T13:00:00Z")).toBe("11/01/2027");
   });
 
   it("formata preço sem float", () => {
