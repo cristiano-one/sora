@@ -1,5 +1,10 @@
 # Arquitetura de Privacidade e Pseudonimização para Qualquer LLM
 
+> **Status (16/12/2026):** Fases 1–4 implementadas em
+> `services/api/app/modules/ai/privacy.py` e integradas ao WhatsApp, Central de
+> Comando e transcrição, com testes unitários e de integração. NER spaCy (Fase 5)
+> permanece opcional e desligado por padrão (`AI_PRIVACY_NER_MODE=off`).
+
 > Referência arquitetural para ocultar dados pessoais e sensíveis antes de
 > enviar prompts ou resultados de ferramentas a **qualquer modelo e provedor**
 > (Groq, OpenAI, Anthropic, Google, Azure, Bedrock ou local).

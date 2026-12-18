@@ -5,9 +5,10 @@
 > competitividade no Brasil, sem copiar o modelo americano de SMS e preço.
 >
 > **Status:** comanda digital, check-in, motor de automações com templates,
-> fiscal mock, vínculo parceiro/MEI e primeira tela Início do mobile já
-> implementados. Gateway real, NFS-e real, voz e editor visual seguem pendentes
-> de provedor/credenciais.
+> fiscal mock, primeira tela Início do mobile, financeiro operacional para
+> ADMIN e regras de parceiro/MEI + repasse (categoria própria no DRE e
+> prestação de contas em CSV) já implementados. Gateway real, NFS-e real, voz
+> e editor visual seguem pendentes de provedor/credenciais.
 
 ## 1. O que já temos ou já está no MVP
 
@@ -20,7 +21,7 @@
 | **Automação de aniversário** | ✅ Crédito 7 dias antes + worker | Integrar ao motor de automações |
 | **Pix** | ✅ Provider mock + adapter | Plugar gateway real |
 | **Regime MEI/Completo** | ✅ Cadastro do tenant | Usar no fiscal/NFS-e |
-| **Comissões** | ✅ Percentual/fixo, bruto/líquido | Adicionar modelo parceiro/MEI |
+| **Comissões** | ✅ Percentual/fixo, bruto/líquido e repasse separado para parceiro/MEI | Validar alíquotas/regras contábeis por município com contador |
 
 ## 2. Lacunas que entram no plano de ação
 

@@ -176,7 +176,41 @@ Antes de clientes reais:
 - limite padrão de onboarding: 10 novos WhatsApp accounts por 7 dias (200 após
   verificações).
 
-## 9. Limitações atuais
+## 9. Modo homologação — número de teste Meta
+
+Para testar mensagens reais sem Embedded Signup/Tech Provider aprovado, o
+backend aceita uma conexão manual com o **número de teste** do app Meta. É um
+recurso de desenvolvimento/homologação, bloqueado em produção e exibido apenas
+para `OWNER` quando habilitado.
+
+No `.env` da API (ambiente de dev/staging):
+
+```env
+WHATSAPP_TEST_NUMBER_ENABLED=true
+```
+
+Reinicie a API. Em **Configurações → WhatsApp** aparece a seção
+**“Homologação — número de teste Meta”**. Preencha:
+
+- **Phone Number ID** do número de teste (ex.: `1508797265648066`);
+- **WABA ID / ID da conta de mensagens** exibido na Meta;
+- **Token de acesso** gerado na Meta em **Casos de uso > Conectar no WhatsApp >
+  Etapa 1. Experimente** (nunca é exibido novamente; fica cifrado no banco).
+
+O endpoint `POST /api/v1/whatsapp/test-connection` valida token/número na Graph
+API, inscreve o app no WABA, salva a conexão com `is_test_connection = true`,
+cifra o token e gera `AuditLog` (`whatsapp.test_connection`). Com a flag
+desligada (ou `APP_ENV=production`), a rota retorna `403` e a seção não aparece.
+O webhook e o envio usam o mesmo caminho da conexão real.
+
+Passos: adicione e verifique seu celular como destinatário de teste na Meta,
+conecte o número de teste na Sora, envie um “Oi” do celular para o número de
+teste e acompanhe a resposta em `/sora-ia`. Limitações: o número de teste envia
+apenas para destinatários verificados e o token temporário expira (renove ou
+use token de usuário do sistema); essa conexão não substitui o Embedded Signup
+de produção.
+
+## 10. Limitações atuais
 
 - Somente mensagens de texto, botões e respostas rápidas são interpretadas.
 - Áudio, imagem, documento e localização são ignorados.

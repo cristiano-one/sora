@@ -80,6 +80,19 @@ x-api-env: &api-env
   PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-mock}
   PAYMENT_API_KEY: ${PAYMENT_API_KEY:-}
   PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
+  # Scheduler e fila assíncrona (defaults seguros; sobrescreva se necessário)
+  SCHEDULER_INTERVAL_SECONDS: ${SCHEDULER_INTERVAL_SECONDS:-300}
+  SCHEDULER_RUN_ONCE: ${SCHEDULER_RUN_ONCE:-false}
+  SCHEDULER_RUN_ON_START: ${SCHEDULER_RUN_ON_START:-true}
+  SCHEDULER_LOCK_TTL_SECONDS: ${SCHEDULER_LOCK_TTL_SECONDS:-900}
+  SCHEDULER_JOBS: ${SCHEDULER_JOBS:-birthday_credits,automations}
+  WORKER_QUEUE_NAME: ${WORKER_QUEUE_NAME:-default}
+  QUEUE_POLL_INTERVAL_SECONDS: ${QUEUE_POLL_INTERVAL_SECONDS:-5}
+  QUEUE_BATCH_SIZE: ${QUEUE_BATCH_SIZE:-10}
+  QUEUE_LOCK_TTL_SECONDS: ${QUEUE_LOCK_TTL_SECONDS:-60}
+  QUEUE_MAX_ATTEMPTS: ${QUEUE_MAX_ATTEMPTS:-3}
+  QUEUE_DEDUPE_TTL_SECONDS: ${QUEUE_DEDUPE_TTL_SECONDS:-86400}
+  QUEUE_RUN_ONCE: ${QUEUE_RUN_ONCE:-false}
   STORAGE_PROVIDER: ${STORAGE_PROVIDER:-s3}
   STORAGE_BUCKET: ${STORAGE_BUCKET:-}
   STORAGE_REGION: ${STORAGE_REGION:-auto}
@@ -248,11 +261,12 @@ services:
       start_period: 30s
 
   # ----------------------------------------------------------------------------
-  # Worker de Filas Assíncronas (WhatsApp, Pix Webhooks, Processamento SORA IA)
+  # Worker de fila assíncrona em Redis (tenant-scoped, idempotente, dead-letter)
+  # Consome jobs enfileirados em tenant:{id}:queue:{nome}; sem dependências
+  # externas (não usa Celery/ARQ).
   # ----------------------------------------------------------------------------
   worker:
     <<: *common
-    profiles: ["workers"]
     image: ${API_IMAGE:?API_IMAGE is required}:${IMAGE_TAG:-latest}
     command: ["python", "-m", "app.workers.queue"]
     environment:
@@ -266,11 +280,11 @@ services:
       - internal
 
   # ----------------------------------------------------------------------------
-  # Scheduler / Cron Worker (Crédito de Aniversário 7d antes, expiração de Holds)
+  # Scheduler periódico (créditos de aniversário + automações/CRM)
+  # Roda em loop com intervalo configurável; substitui cron externo.
   # ----------------------------------------------------------------------------
   scheduler:
     <<: *common
-    profiles: ["workers"]
     image: ${API_IMAGE:?API_IMAGE is required}:${IMAGE_TAG:-latest}
     command: ["python", "-m", "app.workers.scheduler"]
     environment:

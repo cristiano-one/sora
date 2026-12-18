@@ -39,8 +39,12 @@
     - histórico `client_credit_usages` com RLS.
     - aplicação parcial/total com saldo, validade e vínculo ao cliente.
     - painel de créditos no prontuário para `OWNER`/`ADMIN`.
+  - [x] **3.3 Agente WhatsApp com PydanticAI, PiiVault e Fase F financeira** · sem credenciais externas
+    - agente de atendimento com tools blindadas (serviços, disponibilidade booleana e link mágico) e testes com modelo fake;
+    - `PiiVault` no WhatsApp, Central de Comando e transcrição;
+    - lançamento de despesa por rascunho Redis com confirmação, RBAC e auditoria.
   - [ ] **3.2 Credenciais reais**.
-    - Meta WhatsApp: token + phone_number_id.
+    - Meta WhatsApp: token + phone_number_id e templates fora da janela de 24h.
     - Gateway: escolher Asaas/Mercado Pago/Stripe/Efí e plugar `PaymentProviderPort`.
     - EAS: login + credenciais Apple/Google e build em aparelho.
 
