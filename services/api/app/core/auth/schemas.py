@@ -47,6 +47,7 @@ class MeResponse(BaseModel):
     role: UserRole
     business_profile: BusinessProfile
     can_manage_ai_inbox: bool
+    whatsapp_enabled: bool
 
 
 class ForgotPasswordRequest(BaseModel):

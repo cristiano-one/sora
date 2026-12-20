@@ -142,6 +142,7 @@ async def me(
             user.role in (UserRole.OWNER, UserRole.ADMIN)
             or user.can_manage_ai_inbox
         ),
+        whatsapp_enabled=settings.whatsapp_enabled,
     )
 
 

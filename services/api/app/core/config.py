@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     payment_merchant_name: str = "SORA STUDIO"
     payment_merchant_city: str = "SAO PAULO"
     payment_subscription_ttl_minutes: int = 30
+    # Feature flag do WhatsApp Tech Provider / Embedded Signup. Quando "false",
+    # a aba de conexão Meta some do painel (usar até a aprovação da Meta).
+    whatsapp_enabled: bool = True
     whatsapp_provider: str = "mock"
     whatsapp_meta_token: str = ""
     whatsapp_meta_phone_number_id: str = ""

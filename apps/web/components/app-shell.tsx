@@ -218,6 +218,7 @@ const SECTIONS = [
           {
             href: "/configuracoes/whatsapp",
             label: "WhatsApp",
+            whatsappOnly: true,
             hint: "Conexão Tech Provider/Embedded Signup por clínica. Produção exige app aprovado na Meta.",
           },
           {
@@ -340,6 +341,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const isManager = me.role === "OWNER" || me.role === "ADMIN";
   const isOwner = me.role === "OWNER";
+  const whatsappEnabled = me.whatsapp_enabled;
   const style = buildThemeVariables(theme, resolvedTheme) as CSSProperties;
 
   return (
@@ -432,7 +434,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                                     isOwner) &&
                                   (!("titheOnly" in child) ||
                                     !child.titheOnly ||
-                                    titheEnabled),
+                                    titheEnabled) &&
+                                  (!("whatsappOnly" in child) ||
+                                    !child.whatsappOnly ||
+                                    whatsappEnabled),
                               )
                               .map((child) => {
                                 const rawChildHint =
