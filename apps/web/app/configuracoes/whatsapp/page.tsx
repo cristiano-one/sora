@@ -373,6 +373,25 @@ export default function WhatsAppSettingsPage() {
     ? REGISTRATION_KEY[connection.registration_status]
     : undefined;
 
+  if (me && !me.whatsapp_enabled) {
+    return (
+      <div className="page">
+        <div className="card">
+          <h1>
+            {t("whatsapp.disabledTitle", undefined, "WhatsApp indisponível")}
+          </h1>
+          <p className="subtitle">
+            {t(
+              "whatsapp.disabledMessage",
+              undefined,
+              "A integração com o WhatsApp ainda não foi liberada. Assim que estiver disponível, você poderá conectar o número da sua clínica por aqui.",
+            )}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="page">
       <header className="page-header">
