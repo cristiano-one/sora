@@ -16,6 +16,7 @@ export type Me = {
   role: "OWNER" | "ADMIN" | "COLLABORATOR";
   business_profile: BusinessProfile;
   can_manage_ai_inbox: boolean;
+  whatsapp_enabled: boolean;
 };
 
 export type Service = {
