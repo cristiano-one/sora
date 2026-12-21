@@ -10,9 +10,9 @@ import { login } from "@/lib/api";
 export default function LoginPage() {
   const router = useRouter();
   const { t } = useI18n();
-  const [tenantSlug, setTenantSlug] = useState("demo");
-  const [email, setEmail] = useState("demo@example.com");
-  const [password, setPassword] = useState("demo12345");
+  const [tenantSlug, setTenantSlug] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -94,11 +94,6 @@ export default function LoginPage() {
           <Link href="/esqueci-senha">{t("login.forgot")}</Link>
           <span>·</span>
           <Link href="/cadastro">{t("login.createAccount")}</Link>
-        </p>
-
-        <p className="hint">
-          {t("login.demo")} <code>demo</code> · <code>demo@example.com</code> ·{" "}
-          <code>demo12345</code>
         </p>
       </section>
     </main>

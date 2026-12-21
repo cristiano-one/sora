@@ -23,11 +23,10 @@ uv run uvicorn app.main:app --reload --port 8010
 
 ## Demo local
 
-| Campo | Valor |
-| :--- | :--- |
-| Clínica (slug) | `demo` |
-| E-mail | `demo@example.com` |
-| Senha | `demo12345` |
+O usuário demo (`demo@example.com`) é criado pelo seed de desenvolvimento e a
+senha fica registrada apenas no `.env`/seed local — **não** é exibida na tela
+de login. Para ambientes expostos (ngrok/túnel), remova ou troque a senha do
+usuário demo antes de publicar.
 
 ## Telas
 

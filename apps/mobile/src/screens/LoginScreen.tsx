@@ -21,9 +21,9 @@ export function LoginScreen({
 }) {
   const { colors, ui } = useTheme();
   const { t } = useI18n();
-  const [tenantSlug, setTenantSlug] = useState("demo");
-  const [email, setEmail] = useState("demo@example.com");
-  const [password, setPassword] = useState("demo12345");
+  const [tenantSlug, setTenantSlug] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
