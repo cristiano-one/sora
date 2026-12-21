@@ -42,7 +42,8 @@ Para aparelho físico, use o IP da máquina:
 EXPO_PUBLIC_API_URL=http://192.168.0.10:8010 pnpm start
 ```
 
-Demo: `demo` · `demo@example.com` · `demo12345`.
+O usuário demo (`demo@example.com`) é criado pelo seed de desenvolvimento; a
+senha fica apenas no seed local e **não** é pré-preenchida na tela de login.
 
 ## Qualidade
 
